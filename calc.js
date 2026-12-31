@@ -55,7 +55,23 @@
     return { rows, debits: d(sum(rows, r => c(r.debit))), credits: d(sum(rows, r => c(r.credit))) };
   }
 
+  const yearTo = (payments, month) => payments.filter(p => p.date.slice(0, 4) === month.slice(0, 4) && p.date.slice(0, 7) <= month);
+  function vendorTotals(payments, month) {
+    const by = new Map();
+    for (const p of yearTo(payments, month)) {
+      const v = by.get(p.payee) || { payee: p.payee, categories: [], count: 0, cents: 0, last: '' };
+      if (!v.categories.includes(p.category)) v.categories.push(p.category);
+      v.count++; v.cents += c(p.amount); if (p.date > v.last) v.last = p.date; by.set(p.payee, v);
+    }
+    return [...by.values()].sort((a, b) => b.cents - a.cents).map(({ cents, ...v }) => ({ ...v, total: d(cents) }));
+  }
+  function yearSpending(payments, month) {
+    const t = {};
+    for (const p of yearTo(payments, month)) { const k = CATEGORIES.includes(p.category) ? p.category : 'Administrative / other'; t[k] = (t[k] || 0) + c(p.amount); }
+    return Object.fromEntries(Object.entries(t).map(([k, v]) => [k, d(v)]));
+  }
+
   function nextMonth(id) { let y = +id.slice(0, 4), m = +id.slice(5, 7) + 1; if (m > 12) { m = 1; y++; } return y + '-' + String(m).padStart(2, '0'); }
 
-  root.HOA = { CATEGORIES, duesTotals, unitBalance, outstandingAt, summarize, ledger, nextMonth };
+  root.HOA = { CATEGORIES, duesTotals, unitBalance, outstandingAt, summarize, ledger, nextMonth, vendorTotals, yearSpending };
 })(typeof window !== 'undefined' ? window : globalThis);

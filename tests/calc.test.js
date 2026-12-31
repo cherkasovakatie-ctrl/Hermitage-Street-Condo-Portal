@@ -11,3 +11,5 @@ test('an error of one cent is reported',()=>{eq(HOA.summarize('2026-11',{...m,op
 test('check clearing next month stays outstanding this month',()=>{const q=P.map(p=>p.cleared?p:{...p,cleared:'2026-12'});eq(HOA.summarize('2026-11',m,q,b).op.outstanding,265);eq(HOA.outstandingAt(q,'2026-12').length,0)});
 test('unknown category still counted',()=>{const q=[...P,{date:'2026-11-30',payee:'x',category:'Odd',amount:10,cleared:''}];const r=HOA.summarize('2026-11',m,q,b);eq(r.lines.reduce((t,l)=>t+l.actual,0),r.spent)});
 test('year rollover',()=>eq(HOA.nextMonth('2026-12'),'2027-01'));
+test('vendor totals add up to yearly spending',()=>{const v=HOA.vendorTotals(P,'2026-11'),y=HOA.yearSpending(P,'2026-11');eq(v.reduce((a,x)=>a+x.total,0),1425);eq(Object.values(y).reduce((a,x)=>a+x,0),1425)});
+test('yearly totals leave out other years and later months',()=>{const q=[...P,{date:'2025-12-01',payee:'x',category:'Trash',amount:9},{date:'2026-12-01',payee:'x',category:'Trash',amount:9}];eq(HOA.vendorTotals(q,'2026-11').length,6);eq(HOA.yearSpending(q,'2026-11').Trash,85)});

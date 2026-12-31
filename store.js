@@ -10,13 +10,13 @@ const doc = p => ({ set: async v => { R[p] = v; changed(); }, delete: async () =
 const db = { doc, collection: k => ({ limit() { return this; }, doc: () => doc(k + '/' + crypto.randomUUID()), onSnapshot(f) { listeners.push([k, f]); setTimeout(() => f(snap(k)), 0); } }) };
 window.claude = { use: async n => { await opened; return n === 'db' ? db : { canEdit: async () => editing }; } };
 
-function show(records) { R = records; $('gate').hidden = true; $('nav').parentElement.hidden = false; $('main').hidden = false; $('foot').hidden = false; ready(); }
+function show(records) { R = records; $('gate').hidden = true; document.body.classList.remove('locked'); document.querySelector('aside').hidden = false; $('main').hidden = false; $('foot').hidden = false; ready(); }
 async function load() {
   let file;
   try { const r = await fetch('data.json', { cache: 'no-cache' }); if (!r.ok) throw 0; file = await r.json(); }
   catch { $('main').hidden = false; $('status').textContent = 'The records file could not be loaded. Check your connection and reload the page.'; return; }
   if (!file.encrypted) return show(file);
-  $('main').hidden = true; $('nav').parentElement.hidden = true; $('gate').hidden = false; $('pw').focus();
+  $('main').hidden = true; document.body.classList.add('locked'); document.querySelector('aside').hidden = true; $('gate').hidden = false; $('pw').focus();
   $('gform').addEventListener('submit', async e => {
     e.preventDefault(); $('gopen').disabled = true; $('gerr').textContent = '';
     try { const records = await Vault.unlock(file, $('pw').value); last = $('pw').value; $('pw').value = ''; show(records); }

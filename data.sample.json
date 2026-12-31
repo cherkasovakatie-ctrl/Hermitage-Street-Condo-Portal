@@ -176,18 +176,74 @@
   "title": "Gate repair",
   "status": "Done",
   "due": "2026-11-20",
-  "note": "Paid with check 1005."
+  "note": "Paid with check 1005.",
+  "unit": "Common area"
  },
  "issues/budget27": {
   "title": "Approve the 2027 budget",
   "status": "Open",
   "due": "2027-01-31",
-  "note": ""
+  "note": "",
+  "unit": "Common area"
  },
  "issues/trees": {
   "title": "Get three tree trimming bids",
   "status": "In progress",
   "due": "2027-02-15",
-  "note": "One bid received."
+  "note": "One bid received.",
+  "unit": "Common area"
+ },
+ "units/1": {
+  "owner": "Owner A",
+  "tags": [
+   "Board member",
+   "Parking 1"
+  ],
+  "note": ""
+ },
+ "units/2": {
+  "owner": "Owner B",
+  "tags": [
+   "Parking 2"
+  ],
+  "note": ""
+ },
+ "units/3": {
+  "owner": "Owner C",
+  "tags": [
+   "End unit",
+   "Parking 3"
+  ],
+  "note": ""
+ },
+ "units/4": {
+  "owner": "Owner D",
+  "tags": [
+   "Rented",
+   "Parking 4"
+  ],
+  "note": ""
+ },
+ "units/5": {
+  "owner": "Owner E",
+  "tags": [
+   "End unit",
+   "Parking 5"
+  ],
+  "note": ""
+ },
+ "issues/leak": {
+  "title": "Water stain on the ceiling",
+  "unit": "Unit 2",
+  "status": "Open",
+  "due": "2027-01-08",
+  "note": ""
+ },
+ "issues/window": {
+  "title": "Exterior window seal",
+  "unit": "Unit 5",
+  "status": "In progress",
+  "due": "2027-01-20",
+  "note": ""
  }
 }
