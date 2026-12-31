@@ -222,3 +222,7 @@ def test_received_by_month_names_only_the_owners_own_unit(w):
 def test_only_unused_expense_accounts_can_be_deleted(w):
     q = "delete from public.accounts where id=%s"; assert w.as_("kate", q, acct(w, "7040")) == 1 and w.as_("kate", q, acct(w, "1200")) == 0 and w.as_("bea", q, acct(w, "7030")) == 0 and w.as_("olga", q, acct(w, "7030"), aal="aal1") == 0
     post(w, "kate", "6020", "1000"); w.fails("kate", q, acct(w, "6020"), match="foreign key")
+def test_dashboard_choice_is_private(w):
+    q = "insert into public.preferences(dashboard_period) values (%s)"; w.as_("olga", q, "back:1", aal="aal1"); w.as_("kate", q, "all"); r = lambda n: w.as_(n, "select dashboard_period from public.preferences", aal="aal1")
+    assert (r("olga"), r("kate"), r("omar")) == ([("back:1",)], [("all",)], []) and w.as_("omar", "update public.preferences set dashboard_period='all'") == 0
+    w.fails("omar", "insert into public.preferences(user_id) values (%s)", w.users["bea"], match="row-level security"); w.fails("omar", q, "x", match="check constraint"); w.fails(None, "select * from public.preferences", match="permission denied")

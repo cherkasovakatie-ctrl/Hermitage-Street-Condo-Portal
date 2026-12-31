@@ -31,3 +31,4 @@ a.equal(r('Assessments billed')[1].months[4],50000);a.equal(r('Assessments bille
 a.equal(r('Operating cash')[1].months[4],243000+50000-10000-20000);a.equal(r('Reserve fund')[1].year,450500+8*20000);a.equal(r('Balance due')[2].year,50000);
 a.equal(r('Assessments billed')[2].year,100000);a.equal(r('Unit 1')[2].year+r('Unit 2')[2].year+r('Unit 3')[2].year,100000);
 const later=L.monthly([...BK,...J('2026-05-03','6020','1000',900)],AC,[],u,o);a.equal(later.kinds[16],'Actual');a.equal(later.rows.find(x=>x.label==='Water').years[1].months[4],900)});
+test('each person chooses the years they see',()=>{const y=[2014,2015,2024,2025,2026,2027],v=(c,n=true)=>L.visibleYears(y,c,n,2026);a.deepEqual(v('all'),y);a.deepEqual(v('all',false),y.slice(0,5));a.deepEqual(v('back:0',false),[2026]);a.deepEqual(v('back:1'),[2025,2026,2027]);a.deepEqual(v('2015-2024'),[2015,2024]);a.deepEqual(v('1990-1991'),y)});

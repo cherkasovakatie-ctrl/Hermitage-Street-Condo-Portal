@@ -95,5 +95,11 @@
     const kind = i => ahead(i) ? 'Budget' : i >= start && i <= cut ? 'Actual' : '', kinds = Array.from({ length: n }, (_, i) => kind(i));
     return { years, rows, now, kinds, yearKinds: years.map((_, y) => { const k = new Set(kinds.slice(y * 12, y * 12 + 12)); return k.has('Budget') ? (k.has('Actual') ? 'Forecast' : 'Budget') : k.has('Actual') ? 'Actual' : ''; }), months: Array.from({ length: n }, (_, i) => { const k = base + i; return [Math.floor(k / 12), k % 12 + 1]; }) };
   }
-  root.Logic = { monthly, period, fiscalYear, statements, register, FUNDS, ledger, usual, entryLines, cents, usd, iso, csv, unitsFromCsv, toCsv, status };
+  // The years a person chose to see: all, back:N (this year and N earlier ones), or FIRST-LAST.
+  function visibleYears(years, choice, withNext, now) {
+    const back = /^back:(\d+)$/.exec(choice), span = /^(\d{4})-(\d{4})$/.exec(choice);
+    if (span) { const l = years.filter(y => y >= Number(span[1]) && y <= Number(span[2])); return l.length ? l : years; }
+    return years.filter(y => (withNext || y <= now) && (!back || y >= now - Number(back[1])));
+  }
+  root.Logic = { visibleYears, monthly, period, fiscalYear, statements, register, FUNDS, ledger, usual, entryLines, cents, usd, iso, csv, unitsFromCsv, toCsv, status };
 })(typeof window !== 'undefined' ? window : globalThis);
