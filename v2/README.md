@@ -1,6 +1,6 @@
 # Portal v2: database
 
-PostgreSQL schema for Supabase. Stage 1: units, people, invoices, payments, documents. It records and reports; it cannot move money.
+PostgreSQL schema for Supabase: units, people, invoices, payments, general ledger, documents. It records and reports; it cannot move money.
 
 - Owners see their own unit. Tenants do not see the owner's account.
 - Board and manager access is set per module and needs two-factor sign-in.

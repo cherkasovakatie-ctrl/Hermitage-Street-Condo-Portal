@@ -144,3 +144,48 @@ def test_files_follow_the_document_rules(w):
     w.fails("kate", put, f"{w.b}/x", match="row-level security"); w.fails("kate", put, "nonsense/x", match="row-level security")
     w.fails("kate", "insert into public.documents(association_id,folder,title,access,storage_path) values (%s,'other','x','members',%s)", w.a, f"{w.b}/x", match="file_belongs")
 def test_visitors_cannot_create_associations(w): w.fails("olga", "select public.create_association('Mine')", match="permission denied")
+def acct(w, code): return str(w.root("select id from public.accounts where association_id=%s and code=%s", w.a, code)[0][0])
+def post(w, who, dr, cr, d=500, c=500, aal="aal2"): return w.as_(who, "select public.post_entry(%s,'2026-01-05','Water bill','77',%s)", w.a, json.dumps([{"account": acct(w, dr), "debit": d, "credit": 0}, {"account": acct(w, cr), "debit": 0, "credit": c}]), aal=aal)[0][0]
+GL = "select source,entry,reference,account,debit_cents::int,credit_cents::int from public.general_ledger(%s)"
+def test_ledger_always_balances(w):
+    charge(w, "1", 40000); pay(w, "1", 30000); post(w, "kate", "6020", "1000"); r = w.as_("kate", GL, w.a)
+    assert len(r) == 6 and sum(x[4] for x in r) == sum(x[5] for x in r) == 70500
+    w.c.execute("savepoint s")
+    with pytest.raises(psycopg.Error, match="must be equal"): post(w, "kate", "6020", "1000", 500, 499)
+    w.c.execute("rollback to savepoint s")
+def test_only_managers_post_entries_and_entries_are_voided_not_edited(w):
+    e = post(w, "kate", "6020", "1000")
+    for n, l in (("bea", "aal2"), ("olga", "aal2"), ("eve", "aal2"), ("kate", "aal1")): w.fails(n, "select public.post_entry(%s,'2026-01-05','x','','[]')", w.a, aal=l, match="Not allowed")
+    w.fails("kate", "update public.entries set description='y' where id=%s", e, match="permission denied"); w.fails("kate", "delete from public.entries", match="permission denied"); w.fails("kate", "update public.entry_lines set debit_cents=1", match="permission denied")
+    assert w.as_("bea", "update public.entries set voided_at=now(), void_reason='x' where id=%s", e) == 0
+    w.as_("kate", "update public.entries set voided_at=now(), void_reason='x' where id=%s", e); assert w.as_("kate", GL, w.a) == []
+def test_owner_ledger_has_totals_and_names_no_unit(w):
+    charge(w, "1", 40000); charge(w, "2", 30000); pay(w, "2", 100); post(w, "kate", "6020", "1000"); r = w.as_("olga", GL, w.a, aal="aal1")
+    assert ("invoice", "Charges billed to owners", "", "1200 Assessments receivable", 70000, 0) in r and not any("Unit" in x[1] + x[2] for x in r) and len(r) == 6
+    assert w.as_("tina", GL, w.a) == [] and w.as_("eve", GL, w.a) == [] and w.as_("kate", GL, w.a, aal="aal1") == []
+def test_payment_backup_is_never_shared_with_owners(w):
+    p = pay(w, "1", 100); e = post(w, "kate", "6020", "1000"); q = "insert into public.documents(association_id,folder,title,access,storage_path,payment_id,entry_id) values (%s,'backup',%s,%s,%s,%s,%s)"
+    w.fails("kate", q, w.a, "check", "members", f"{w.a}/1", p, None, match="payment_backup_is_private"); w.as_("kate", q, w.a, "check", "board", f"{w.a}/1", p, None); w.as_("kate", q, w.a, "bill", "members", f"{w.a}/2", None, e)
+    assert w.as_("olga", "select title from public.documents") == [("bill",)]
+def split(w, who, *parts, unit="1", on="2026-02-01", aal="aal2"): return w.as_(who, "select public.record_payment(%s,%s,'check','101',%s)", w.u[unit], on, json.dumps([{"kind": k, "amount": c} for k, c in parts]), aal=aal)[0][0]
+def test_split_payment_of_dues_and_ev_charging(w):
+    d = charge(w, "1", 50000); e = charge(w, "1", 7500, "ev_charging"); p = split(w, "kate", ("regular_assessment", 50000), ("ev_charging", 7500))
+    assert (paid(w, d), paid(w, e)) == (50000, 7500) and w.root("select amount_cents::int from public.payments where id=%s", p) == [(57500,)]
+    r = w.as_("kate", GL, w.a); assert ("payment", "Payment received", "Unit 1, 101", "1000 Operating cash", 57500, 0) in r and ("payment", "Payment received: ev charging", "Unit 1, 101", "1200 Assessments receivable", 0, 7500) in r
+    assert ("invoice", "x", "Unit 1", "4310 EV charging income", 0, 7500) in r and sum(x[4] for x in r) == sum(x[5] for x in r) == 115000
+    assert sum(x[4] for x in w.as_("omar", GL, w.a)) == sum(x[5] for x in w.as_("omar", GL, w.a)) == 115000 and len(w.as_("olga", "select * from public.payment_splits")) == 2 and w.as_("omar", "select * from public.payment_splits") == []
+def test_split_is_respected_when_older_dues_are_unpaid_and_extra_money_is_used(w):
+    old = charge(w, "1", 50000); new = charge(w, "1", 50000, due="2026-02-01"); e = charge(w, "1", 7500, "ev_charging"); split(w, "kate", ("regular_assessment", 50000), ("ev_charging", 7500)); assert (paid(w, old), paid(w, new), paid(w, e)) == (50000, 0, 7500)
+    split(w, "kate", ("ev_charging", 1000), on="2026-02-02"); assert paid(w, new) == 1000
+def test_split_payment_limits(w):
+    for n, l in (("bea", "aal2"), ("olga", "aal2"), ("eve", "aal2"), ("kate", "aal1")):
+        w.c.execute("savepoint s")
+        with pytest.raises(psycopg.Error, match="Not allowed"): split(w, n, ("ev_charging", 1), aal=l)
+        w.c.execute("rollback to savepoint s")
+    for parts, m in (((("late_fee", 100),), "check constraint"), ((("ev_charging", 1), ("ev_charging", 1)), "each charge type once"), ((("ev_charging", 5), ("reimbursement", -1)), "check constraint"), ((), "null value")):
+        w.c.execute("savepoint s")
+        with pytest.raises(psycopg.Error, match=m): split(w, "kate", *parts)
+        w.c.execute("rollback to savepoint s")
+def test_recurring_charges_are_dated_by_due_date(w):
+    w.as_("kate", "insert into public.recurring_charges(association_id,unit_id,kind,description,amount_cents,first_due_on) values (%s,%s,'ev_charging','EV',7500,date_trunc('month',current_date)::date)", w.a, w.u["1"]); w.as_("kate", "select public.issue_recurring(%s,current_date)", w.a)
+    assert w.as_("kate", "select distinct entry_date = date_trunc('month',current_date)::date from public.general_ledger(%s)", w.a) == [(True,)]

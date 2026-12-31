@@ -27,5 +27,15 @@
   const cell = v => { let t = String(v ?? ''); if (typeof v === 'string' && /^[=+\-@\t\r]/.test(t)) t = "'" + t; return '"' + t.replace(/"/g, '""') + '"'; };
   const toCsv = rows => '\ufeff' + rows.map(r => r.map(cell).join(',')).join('\r\n');
   const status = (i, today) => i.voided_at ? 'Void' : i.paid_cents >= i.amount_cents ? 'Paid' : i.due_on < today ? 'Past due' : i.paid_cents > 0 ? 'Partly paid' : 'Open';
-  root.Logic = { cents, usd, iso, csv, unitsFromCsv, toCsv, status };
+  // Filters and sorts general ledger lines. A total order keeps the two sides of an entry together.
+  function ledger(lines, g) {
+    const q = g.q.trim().toLowerCase(), lo = g.min.trim() ? cents(g.min) : null, hi = g.max.trim() ? cents(g.max) : null, amt = l => Number(l.debit_cents) + Number(l.credit_cents);
+    const key = { date: l => l.entry_date, entry: l => l.entry.toLowerCase(), account: l => l.account.toLowerCase(), amount: amt }[g.key], cmp = (a, b) => (typeof a === 'number' ? a - b : a.localeCompare(b, 'en', { numeric: true }));
+    return lines.map((l, i) => [l, i]).filter(([l]) => (!q || (l.entry + ' ' + l.reference).toLowerCase().includes(q)) && (!g.account || l.account === g.account) && (!g.from || l.entry_date >= g.from) && (!g.to || l.entry_date <= g.to) && (lo === null || amt(l) >= lo) && (hi === null || amt(l) <= hi) && (!g.backup || (g.backup === 'yes') === (l.backup > 0)))
+      .sort(([a, i], [b, j]) => g.dir * cmp(key(a), key(b)) || i - j).map(([l]) => l);
+  }
+  // The amounts a unit is usually charged each time, combined by kind, to pre-fill a split payment.
+  const usual = recurring => Object.entries(recurring.reduce((t, r) => ({ ...t, [r.kind]: (t[r.kind] || 0) + Number(r.amount_cents) }), {})).sort(([a], [b]) => (b === 'regular_assessment') - (a === 'regular_assessment'));
+  const entryLines = (main, side, splits) => { const total = splits.reduce((t, r) => t + r.c, 0), line = (account, c, debit) => ({ account, debit: debit ? c : 0, credit: debit ? 0 : c }); return [...splits.map(r => line(r.k, r.c, side === 'credit')), line(main, total, side === 'debit')]; };
+  root.Logic = { ledger, usual, entryLines, cents, usd, iso, csv, unitsFromCsv, toCsv, status };
 })(typeof window !== 'undefined' ? window : globalThis);

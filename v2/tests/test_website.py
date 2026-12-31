@@ -36,6 +36,13 @@ class Site:
             else: e.fill(v)
         self.p.click("#ds")
     def do(self, button, **x): self.fill(button, **x); expect(self.p.locator("#dlg")).to_be_hidden()
+    def pay(self, unit, amounts, ref="", ok=True):
+        p = self.p; p.click("main button:text-is('Record payment')"); p.select_option("#x-unit_id", label=unit)
+        for i, a in enumerate(amounts):
+            if p.locator(".split").count() <= i: p.click(".more")
+            p.locator(".split input").nth(i).fill(a)
+        p.fill("#x-ref", ref); p.click("#ds")
+        if ok: expect(p.locator("#dlg")).to_be_hidden()
     def shot(self, n):
         if SHOTS: self.p.wait_for_timeout(100); self.p.screenshot(path=f"{SHOTS}/{n}.png")
 
@@ -47,20 +54,23 @@ def test_manager_sets_up_and_each_owner_sees_only_their_own(stack, tmp_path):
         m.go("units"); m.do("Import CSV", f=str(f)); expect(p.locator(".card")).to_have_count(2); expect(p.locator(".card").first).to_contain_text("Ann <b>Lee</b>")
         m.fill("Import CSV", f=str(f)); expect(p.locator("#de")).to_contain_text("Already in the portal: unit 1, 2"); p.click("#dc")
         m.go("invoices"); first = p.evaluate("(()=>{const d=new Date();d.setDate(1);d.setMonth(d.getMonth()-1);return Logic.iso(d)})()")
-        m.do("Add recurring dues", unit_id="Every unit", amount_cents="$400.00", first_due_on=first); p.click("text=Issue dues through this month"); expect(p.locator("#msg")).to_have_text("4 invoices were issued."); p.click("text=Issue dues through this month"); expect(p.locator("#msg")).to_have_text("Everything is already issued.")
+        m.do("Add recurring charge", unit_id="Every unit", amount_cents="$400.00", first_due_on=first); p.click("text=Issue charges through this month"); expect(p.locator("#msg")).to_have_text("4 invoices were issued."); p.click("text=Issue charges through this month"); expect(p.locator("#msg")).to_have_text("Everything is already issued.")
         m.fill("Add invoice", description="x", amount_cents="4o0"); expect(p.locator("#de")).to_contain_text("needs an amount"); p.click("#dc")
-        m.go("payments"); m.do("Record payment", unit_id="Unit 1", amount_cents="800", reference="Check 101"); m.do("Record payment", unit_id="Unit 2", amount_cents="100")
-        m.fill("Record payment", unit_id="Unit 2", amount_cents="1", reference="1234 5678 9012"); expect(p.locator("#de")).to_contain_text("Do not enter bank"); p.click("#dc"); m.shot("payments")
+        m.go("payments"); m.pay("Unit 1", ["800"], ref="Check 101"); m.pay("Unit 2", ["100"])
+        m.pay("Unit 2", ["1"], ref="1234 5678 9012", ok=False); expect(p.locator("#de")).to_contain_text("Do not enter bank"); p.click("#dc"); m.shot("payments")
         m.go("documents"); m.do("Upload document", title="House rules", folder="Rules", access="All owners and tenants", f=str(pdf)); m.do("Upload document", title="Statement of Information", folder="State filings", access="Board and manager only", f=str(pdf)); m.do("Upload document", title="Draft contract", folder="Contracts", access="Board and manager only", f=str(pdf))
         m.fill("Upload document", title="S", folder="Executive session", access="All owners and tenants", f=str(pdf)); expect(p.locator("#de")).to_contain_text("board and manager only"); p.click("#dc")
         with p.expect_popup() as pop: p.locator(".item", has_text="House rules").locator("text=Open").click()
-        pop.value.close(); m.go("units"); expect(p.locator(".card").nth(0)).to_contain_text("$0.00"); expect(p.locator(".card").nth(1)).to_contain_text("$700.00"); m.shot("units"); m.go("dashboard"); m.shot("dash")
+        pop.value.close(); m.go("transactions"); p.click("text=Add entry"); p.fill("#x-what", "City Water bill"); p.fill("#x-ref", "77"); p.set_input_files("#x-f", str(pdf)); p.select_option("#x-access", label="All owners and tenants"); p.locator(".split select").first.select_option(label="6020 Water and sewer"); p.locator(".split input").first.fill("250"); p.click(".more"); p.locator(".split select").nth(1).select_option(label="6050 Trash"); p.locator(".split input").nth(1).fill("60"); expect(p.locator(".total")).to_have_text("Total $310.00"); m.shot("split-entry"); p.click("#ds"); expect(p.locator("#dlg")).to_be_hidden(); g = p.locator("#gl tbody tr"); expect(g).to_have_count(15); expect(p.locator("#gl")).to_contain_text("Total debits $2,810.00 · Total credits $2,810.00")
+        p.fill("#g-q", "water"); expect(g).to_have_count(3); expect(g.first).to_contain_text("rules.pdf"); p.click("text=Clear filters"); p.fill("#g-min", "800"); expect(g).to_have_count(2); p.locator("[data-a=attach]").first.click(); p.set_input_files("#x-f", str(pdf)); p.fill("#x-title", "Deposit slip"); p.click("#ds"); expect(p.locator("#dlg")).to_be_hidden(); expect(p.locator("#gl")).to_contain_text("Deposit slip")
+        p.click("text=Clear filters"); p.select_option("#g-sort", label="Amount"); expect(g.first).to_contain_text("$800.00"); p.click("[data-a=flip]"); expect(g.first).to_contain_text("$60.00"); p.select_option("#g-sort", label="Account"); expect(g.first).to_contain_text("1000 Operating cash"); m.shot("ledger")
+        m.go("units"); expect(p.locator(".card").nth(0)).to_contain_text("$0.00"); expect(p.locator(".card").nth(1)).to_contain_text("$700.00"); m.shot("units"); m.go("dashboard"); m.shot("dash")
         m.go("people")
         for n, r in (("Ann", "Owner"), ("Bo", "Owner"), ("Bo", "Board member")):
             p.locator(".item", has_text=n).locator("[data-a=invite]").click(); p.select_option("#x-role", label=r); p.click("#ds"); expect(p.locator("#dlg")).to_be_hidden()
         m.shot("people"); m.go("settings"); m.shot("settings"); m.go("start"); m.shot("start")
         a = Site(b, 390).sign_in("ann@example.test"); q = a.p; expect(q.locator("#pt")).to_have_text("My account"); expect(q.locator(".fig")).to_have_text("$0.00"); assert "Unit 2" not in q.inner_text("body"); a.shot("owner")
-        a.go("documents"); expect(q.locator("main .item")).to_have_count(1); expect(q.locator("main")).to_contain_text("House rules"); expect(q.locator("text=Upload document")).to_have_count(0)
+        a.go("transactions"); expect(q.locator("#gl")).to_contain_text("Payments received from owners"); expect(q.locator("#gl")).not_to_contain_text("Deposit slip"); assert "Unit " not in q.inner_text("#gl"); expect(q.locator("[data-a=attach]")).to_have_count(0); a.shot("owner-ledger"); a.go("documents"); expect(q.locator("main .item")).to_have_count(2); expect(q.locator("main")).to_contain_text("House rules"); expect(q.locator("text=Upload document")).to_have_count(0)
         a.go("contact"); a.do("Edit", phone="555-0100"); expect(q.locator("main")).to_contain_text("555-0100")
         assert q.evaluate("(async()=>{const s=JSON.parse(Object.entries(localStorage).find(([k])=>k.includes('auth'))[1]);const r=await fetch('/rest/v1/payments?select=*',{headers:{Authorization:'Bearer '+s.access_token}});return (await r.json()).length})()") == 1
         o = Site(b).sign_in("bo@example.test"); w = o.p; w.wait_for_selector("#mc"); o.shot("mfa"); w.click("#own"); expect(w.locator(".fig")).to_have_text("$700.00")
@@ -71,4 +81,6 @@ def test_manager_sets_up_and_each_owner_sees_only_their_own(stack, tmp_path):
         z = Site(b).sign_in("stranger@example.test"); expect(z.p.locator("h1")).to_have_text("No access yet")
         for s in (m, a, o, z):
             assert s.errors == [] and not s.p.evaluate("document.documentElement.scrollWidth>innerWidth")
+        m.go("units"); m.do("Add unit", label="101"); m.go("invoices"); m.do("Add recurring charge", unit_id="Unit 101", kind="Regular dues", amount_cents="500", first_due_on=first); m.do("Add recurring charge", unit_id="Unit 101", kind="EV charging", amount_cents="75", first_due_on=first); p.click("text=Issue charges through this month"); expect(p.locator("#msg")).to_have_text("4 invoices were issued.")
+        m.go("payments"); p.click("main button:text-is('Record payment')"); p.select_option("#x-unit_id", label="Unit 101"); expect(p.locator(".total")).to_have_text("Total $575.00"); expect(p.locator(".split input").nth(1)).to_have_value("75.00"); m.shot("split-pay"); p.click("#ds"); expect(p.locator("#dlg")).to_be_hidden(); expect(p.locator("main")).to_contain_text("Regular dues $500.00"); expect(p.locator("main")).to_contain_text("EV charging $75.00"); assert m.errors == []
         b.close()
