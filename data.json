@@ -177,21 +177,27 @@
   "status": "Done",
   "due": "2026-11-20",
   "note": "Paid with check 1005.",
-  "unit": "Common area"
+  "unit": "Common area",
+  "type": "Maintenance request",
+  "date": "2026-11-10"
  },
  "issues/budget27": {
   "title": "Approve the 2027 budget",
   "status": "Open",
   "due": "2027-01-31",
   "note": "",
-  "unit": "Common area"
+  "unit": "Common area",
+  "type": "General request",
+  "date": "2026-12-01"
  },
  "issues/trees": {
   "title": "Get three tree trimming bids",
   "status": "In progress",
   "due": "2027-02-15",
   "note": "One bid received.",
-  "unit": "Common area"
+  "unit": "Common area",
+  "type": "Maintenance request",
+  "date": "2026-12-03"
  },
  "units/1": {
   "owner": "Owner A",
@@ -237,13 +243,51 @@
   "unit": "Unit 2",
   "status": "Open",
   "due": "2027-01-08",
-  "note": ""
+  "note": "",
+  "type": "Maintenance request",
+  "date": "2026-12-18"
  },
  "issues/window": {
   "title": "Exterior window seal",
   "unit": "Unit 5",
   "status": "In progress",
   "due": "2027-01-20",
+  "note": "",
+  "type": "Maintenance request",
+  "date": "2026-12-14"
+ },
+ "issues/door": {
+  "title": "Replace the front door in the same color",
+  "type": "Architectural request",
+  "unit": "Unit 3",
+  "status": "Open",
+  "date": "2026-12-20",
+  "due": "",
   "note": ""
+ },
+ "team/a": {
+  "name": "Owner A",
+  "role": "Property manager",
+  "unit": "Unit 1"
+ },
+ "team/b": {
+  "name": "Owner B",
+  "role": "Board member",
+  "unit": "Unit 2"
+ },
+ "team/c": {
+  "name": "Owner C",
+  "role": "Board member",
+  "unit": "Unit 3"
+ },
+ "team/d": {
+  "name": "Owner D",
+  "role": "Board member",
+  "unit": "Unit 4"
+ },
+ "team/e": {
+  "name": "Owner E",
+  "role": "Board member",
+  "unit": "Unit 5"
  }
 }

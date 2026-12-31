@@ -3,7 +3,8 @@
 {
 const $ = i => document.getElementById(i);
 let encrypted = false;
-let R = {}, listeners = [], dirty = false, editing = false, last = '', clearArmed = false, ready;
+let people = {}, me = '';
+let R = {}, listeners = [], dirty = false, editing = false, clearArmed = false, ready;
 const opened = new Promise(r => ready = r);
 const snap = k => ({ docs: Object.keys(R).filter(p => p.split('/')[0] === k).map(p => ({ id: p.split('/')[1], data: () => R[p] })), metadata: { fromCache: false } });
 const changed = () => { dirty = true; $('emsg').textContent = 'You have changes that are not saved. Choose Save encrypted file before you close this page.'; listeners.forEach(([k, f]) => f(snap(k))); };
@@ -11,8 +12,9 @@ const doc = p => ({ set: async v => { R[p] = v; changed(); }, delete: async () =
 const db = { doc, collection: k => ({ limit() { return this; }, doc: () => doc(k + '/' + crypto.randomUUID()), onSnapshot(f) { listeners.push([k, f]); setTimeout(() => f(snap(k)), 0); } }) };
 window.claude = { use: async n => { await opened; return n === 'db' ? db : { canEdit: async () => editing }; } };
 
-const clearAll = () => { R = { 'settings/main': { name: '', units: (R['settings/main'] || {}).units || 5, sample: false } }; changed(); };
-window.HOAstore = { state: () => ({ encrypted, dirty }), clear: clearAll };
+const clearAll = () => { R = { 'settings/main': { name: '', units: (R['settings/main'] || {}).units || 5, sample: false } }; people = {}; changed(); };
+window.HOAstore = { state: () => ({ encrypted, dirty }), clear: clearAll, me: () => me, has: id => !!people[id],
+  grant: async id => { const pw = Vault.password(); people[id] = await Vault.person(pw); changed(); return pw; }, revoke: id => { delete people[id]; changed(); } };
 
 function show(records) { R = records; $('gate').hidden = true; document.body.classList.remove('locked'); document.querySelector('aside').hidden = false; $('main').hidden = false; $('foot').hidden = false; ready(); }
 async function load() {
@@ -23,7 +25,7 @@ async function load() {
   $('main').hidden = true; document.body.classList.add('locked'); document.querySelector('aside').hidden = true; $('gate').hidden = false; $('pw').focus();
   $('gform').addEventListener('submit', async e => {
     e.preventDefault(); $('gopen').disabled = true; $('gerr').textContent = '';
-    try { const records = await Vault.unlock(file, $('pw').value); last = $('pw').value; $('pw').value = ''; encrypted = true; show(records); }
+    try { const o = await Vault.unlock(file, $('pw').value); $('pw').value = ''; encrypted = true; me = o.id; people = o.people; show(o.records); }
     catch { $('gerr').textContent = 'That password did not open the records. Check it and try again.'; }
     $('gopen').disabled = false;
   });
@@ -38,16 +40,17 @@ $('eempty').addEventListener('click', () => {
   clearArmed = false; $('eempty').textContent = 'Clear all records';
   clearAll();
 });
-$('esave').addEventListener('click', () => { $('spw').value = last; $('serr').textContent = ''; $('sdlg').showModal(); });
+$('esave').addEventListener('click', () => { $('serr').textContent = ''; $('sdlg').showModal(); });
 $('scan').addEventListener('click', () => $('sdlg').close());
-$('sgen').addEventListener('click', () => { $('spw').value = Vault.password(); });
 $('sform').addEventListener('submit', async e => {
   e.preventDefault();
   try {
-    const file = await Vault.lock(R, $('spw').value); last = $('spw').value;
+    const team = id => R['team/' + id], ids = Object.keys(people).filter(team);
+    if (!ids.some(id => team(id).role === 'Property manager')) { $('serr').textContent = 'Give access to at least one property manager on the Team page first. Otherwise nobody could update the records.'; return; }
+    const file = await Vault.lock(R, Object.fromEntries(ids.map(id => [id, people[id]])));
     const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(file)], { type: 'application/json' })); a.download = 'data.json'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 10000);
     dirty = false; encrypted = true; $('sdlg').close(); HOAapp.redraw(); $('emsg').textContent = 'data.json was created. Upload it to the GitHub repository to replace the old file.';
-  } catch { $('serr').textContent = 'The file was not created. Use a password of at least 16 characters.'; }
+  } catch { $('serr').textContent = 'The file was not created. Reload the page and try again.'; }
 });
 addEventListener('beforeunload', e => { if (dirty) e.preventDefault(); });
 load();

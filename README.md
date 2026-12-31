@@ -8,18 +8,20 @@ This repository and its website are public. The first `data.json` holds fictiona
 Settings > Pages > Deploy from a branch > `main`, `/ (root)`.
 
 ## Update the records
-1. Open the website, enter the password, and choose **Property manager** (or **Editor mode** at the bottom).
+1. Open the website, enter your password, and use **Editor mode** (it opens by itself for a property manager).
 2. Make the changes. For the first real use, follow the **Quick start** checklist.
 3. Choose **Save encrypted file**. Your browser downloads `data.json`.
 4. In this repository choose **Add file > Upload files**, add that `data.json`, and commit.
 
 Only people with write access to this repository can change what owners see.
 
-## Roles
-The welcome screen (homeowner, board member, property manager) only sets the starting page and menu. It is not a permission: everyone with the password can read every record.
+## Team and access
+Each person has their own password, created on the **Team** page and shown once. To remove someone, choose **Remove access**, save the encrypted file and upload it. The new file no longer opens with their password.
 
-## Passwords
-Share the password privately, never in this repository. Old encrypted files stay in the repository history, so an old password still opens old records. Changing the password protects new files only.
+Limits: a removed person keeps anything they already saw, and old encrypted files stay in the repository history, where their old password still works. Roles set the starting page, not what a person may read.
+
+## Requests
+The website cannot receive messages. **New request** prepares the text for the owner to send, and the property manager enters it.
 
 ## Tests
 `node --test tests/*.test.js`
