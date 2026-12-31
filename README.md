@@ -9,7 +9,7 @@ Settings > Pages > Deploy from a branch > `main`, `/ (root)`.
 
 ## Update the records
 1. Open the website, enter the password, and choose **Property manager** (or **Editor mode** at the bottom).
-2. Make the changes. For the first real use, choose **Clear all records**, then **Portal settings**.
+2. Make the changes. For the first real use, follow the **Quick start** checklist.
 3. Choose **Save encrypted file**. Your browser downloads `data.json`.
 4. In this repository choose **Add file > Upload files**, add that `data.json`, and commit.
 
