@@ -208,7 +208,7 @@ def test_tenants_open_only_governing_documents(w):
 def test_budgets_and_accounts_are_readable_by_owners_only(w):
     q = "insert into public.budgets values (%s,2026,%s,12000)"; w.as_("kate", q, w.a, acct(w, "6020"))
     for n in ("bea", "olga", "eve"): w.fails(n, "insert into public.budgets values (%s,2026,%s,1)", w.a, acct(w, "6000"), match="row-level security")
-    r = lambda n, l="aal1": len(w.as_(n, "select * from public.budgets", aal=l)); assert (r("olga"), r("tina"), r("eve"), r("bea", "aal2")) == (1, 0, 0, 1); assert len(w.as_("olga", "select * from public.accounts where association_id=%s", w.a, aal="aal1")) == 32 and w.as_("tina", "select * from public.accounts") == []
+    r = lambda n, l="aal1": len(w.as_(n, "select * from public.budgets", aal=l)); assert (r("olga"), r("tina"), r("eve"), r("bea", "aal2")) == (1, 0, 0, 1); assert len(w.as_("olga", "select * from public.accounts where association_id=%s", w.a, aal="aal1")) == 33 and w.as_("tina", "select * from public.accounts") == []
 def test_opening_balance_is_not_income_and_is_paid_like_dues(w):
     e = charge(w, "1", 7500, "ev_charging", due="2025-01-01"); o = charge(w, "1", 30000, "opening_balance"); pay(w, "1", 30000); assert (paid(w, o), paid(w, e)) == (30000, 0)
     assert ("invoice", "x", "Unit 1", "3000 Operating fund balance", 0, 30000) in w.as_("kate", GL, w.a)
@@ -231,3 +231,6 @@ def test_budget_months_and_bank_accounts(w):
     for bad in ([], [0], [13], [7, 7], list(range(1, 13))): w.fails("kate", q, w.a, acct(w, "6020"), bad, match="check constraint")
     assert w.root("select code from public.accounts where association_id=%s and is_cash order by 1", w.a) == [("1000",), ("1100",)]
     w.fails("kate", "insert into public.accounts(association_id,code,name,kind,is_cash) values (%s,'6999','x','expense',true)", w.a, match="cash_is_an_asset")
+def test_special_assessments_are_kept_apart_from_dues(w):
+    charge(w, "1", 700000, "special_assessment"); assert any(r[3:] == ("4010 Special assessment income", 0, 700000) for r in [(*x[:3], *x[3:]) for x in w.as_("kate", GL, w.a)])
+    w.as_("kate", "select public.record_payment(%s,'2026-06-04','check','',%s)", w.u["1"], json.dumps([{"kind": "special_assessment", "amount": 700000}])); assert w.as_("omar", "select unit_id, kind, amount_cents from public.received_by_month(%s)", w.a, aal="aal1") == [(None, "special_assessment", 700000)]
