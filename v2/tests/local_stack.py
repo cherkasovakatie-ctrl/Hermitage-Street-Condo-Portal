@@ -22,7 +22,7 @@ class H(SimpleHTTPRequestHandler):
         with psycopg.connect(DSN) as x: x.execute("select set_config('request.jwt.claims',%s,true)", (json.dumps(c),)); x.execute("set local role authenticated"); r = x.execute(q, a); return r.fetchall() if r.description else r.rowcount
     def go(self):
         p, n = urlparse(self.path).path, int(self.headers.get("Content-Length") or 0); raw = self.rfile.read(n); m = self.command
-        if p == "/config.js": r = b"window.PORTAL={url:location.origin,key:'sb_publishable_test'};"; self.send_response(200); self.send_header("Content-Type", "text/javascript"); self.end_headers(); return self.wfile.write(r)
+        if p == "/config.js": r = b"window.PORTAL={url:location.origin,key:'sb_publishable_test',pageRows:5};"; self.send_response(200); self.send_header("Content-Type", "text/javascript"); self.end_headers(); return self.wfile.write(r)
         if p.startswith("/rest/v1/"):
             q = urllib.request.Request(REST + self.path[8:], data=raw or None, method=m, headers={k: v for k, v in self.headers.items() if k.lower() in ("authorization", "content-type", "prefer", "accept", "range", "accept-profile", "content-profile") and "sb_publishable" not in v})
             try: r = urllib.request.urlopen(q)

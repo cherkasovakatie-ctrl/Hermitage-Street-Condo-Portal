@@ -1,10 +1,13 @@
 # Portal v2: database
 
-PostgreSQL schema for Supabase: units, people, invoices, payments, general ledger, documents. It records and reports; it cannot move money.
+PostgreSQL schema for Supabase: units, people, invoices, payments, general ledger, budgets, financial statements, documents. It records and reports; it cannot move money.
 
 - Owners see their own unit. Tenants do not see the owner's account.
 - Board and manager access is set per module and needs two-factor sign-in.
 - Invoices and payments are voided, never edited or deleted. Every change is logged.
+- Balance sheet, income statement, budget comparison and check register are computed from the posted ledger.
+- Association records are kept permanently. A mistaken upload can be deleted for one day.
+- Bank statements, checks, invoices, receipts and tax returns can be shared with owners only after account and tax ID numbers are covered. Tenants open only shared CC&Rs, bylaws and rules.
 - Late fees and "owners see all balances" are off by default.
 - Several associations can sit under one management company.
 

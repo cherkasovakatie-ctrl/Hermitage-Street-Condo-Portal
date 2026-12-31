@@ -138,7 +138,7 @@ def test_every_table_is_protected(w): assert w.root("select relname from pg_clas
 def test_files_follow_the_document_rules(w):
     put = "insert into storage.objects(bucket_id,name) values ('documents',%s)"; ls = lambda n: {r[0].split("/")[1] for r in w.as_(n, "select name from storage.objects")}
     for t, a, u in (("rules", "members", None), ("draft", "board", None), ("two", "unit", w.u["2"])):
-        w.as_("kate", put, f"{w.a}/{t}"); w.as_("kate", "insert into public.documents(association_id,folder,title,access,unit_id,storage_path) values (%s,'other',%s,%s,%s,%s)", w.a, t, a, u, f"{w.a}/{t}")
+        w.as_("kate", put, f"{w.a}/{t}"); w.as_("kate", "insert into public.documents(association_id,folder,title,access,unit_id,storage_path) values (%s,'rules',%s,%s,%s,%s)", w.a, t, a, u, f"{w.a}/{t}")
     assert ls("olga") == {"rules"} and ls("omar") == {"rules", "two"} and ls("tina") == {"rules"} and ls("eve") == set() and ls(None) == set()
     for n in ("olga", "bea", "eve"): w.fails(n, put, f"{w.a}/x", match="row-level security")
     w.fails("kate", put, f"{w.b}/x", match="row-level security"); w.fails("kate", put, "nonsense/x", match="row-level security")
@@ -164,7 +164,7 @@ def test_owner_ledger_has_totals_and_names_no_unit(w):
     assert ("invoice", "Charges billed to owners", "", "1200 Assessments receivable", 70000, 0) in r and not any("Unit" in x[1] + x[2] for x in r) and len(r) == 6
     assert w.as_("tina", GL, w.a) == [] and w.as_("eve", GL, w.a) == [] and w.as_("kate", GL, w.a, aal="aal1") == []
 def test_payment_backup_is_never_shared_with_owners(w):
-    p = pay(w, "1", 100); e = post(w, "kate", "6020", "1000"); q = "insert into public.documents(association_id,folder,title,access,storage_path,payment_id,entry_id) values (%s,'backup',%s,%s,%s,%s,%s)"
+    p = pay(w, "1", 100); e = post(w, "kate", "6020", "1000"); q = "insert into public.documents(association_id,folder,title,access,storage_path,payment_id,entry_id,numbers_covered) values (%s,'backup',%s,%s,%s,%s,%s,true)"
     w.fails("kate", q, w.a, "check", "members", f"{w.a}/1", p, None, match="payment_backup_is_private"); w.as_("kate", q, w.a, "check", "board", f"{w.a}/1", p, None); w.as_("kate", q, w.a, "bill", "members", f"{w.a}/2", None, e)
     assert w.as_("olga", "select title from public.documents") == [("bill",)]
 def split(w, who, *parts, unit="1", on="2026-02-01", aal="aal2"): return w.as_(who, "select public.record_payment(%s,%s,'check','101',%s)", w.u[unit], on, json.dumps([{"kind": k, "amount": c} for k, c in parts]), aal=aal)[0][0]
@@ -189,3 +189,26 @@ def test_split_payment_limits(w):
 def test_recurring_charges_are_dated_by_due_date(w):
     w.as_("kate", "insert into public.recurring_charges(association_id,unit_id,kind,description,amount_cents,first_due_on) values (%s,%s,'ev_charging','EV',7500,date_trunc('month',current_date)::date)", w.a, w.u["1"]); w.as_("kate", "select public.issue_recurring(%s,current_date)", w.a)
     assert w.as_("kate", "select distinct entry_date = date_trunc('month',current_date)::date from public.general_ledger(%s)", w.a) == [(True,)]
+DOC = "insert into public.documents(association_id,folder,title,access,storage_path,numbers_covered) values (%s,%s,%s,%s,%s,%s) returning id"
+def test_records_become_permanent_after_a_day(w):
+    ids = {}
+    for f in ("minutes", "bank_statements", "other"):
+        w.as_("kate", "insert into storage.objects(bucket_id,name) values ('documents',%s)", f"{w.a}/{f}"); ids[f] = w.as_("kate", DOC, w.a, f, f, "board", f"{w.a}/{f}", False)[0][0]
+    fresh = w.as_("kate", DOC, w.a, "minutes", "wrong file", "board", f"{w.a}/new", False)[0][0]; w.root("alter table public.documents disable trigger user"); w.root("update public.documents set created_at = created_at - interval '9 years' where title <> 'wrong file'"); w.root("alter table public.documents enable trigger user")
+    assert [w.as_("kate", "delete from storage.objects where name=%s", f"{w.a}/{f}") for f in ids] == [0, 0, 1] and [w.as_("kate", "delete from public.documents where id=%s", i) for i in ids.values()] == [0, 0, 1]
+    assert w.as_("kate", "delete from public.documents where id=%s", fresh) == 1
+    w.fails("kate", "update public.documents set folder='other' where id=%s", ids["minutes"], match="kept permanently"); w.fails("kate", "update public.documents set storage_path='x' where id=%s", ids["minutes"], match="permission denied"); w.fails("kate", "update public.documents set created_at=now() where id=%s", ids["minutes"], match="permission denied")
+    assert w.as_("kate", "update public.documents set access='members' where id=%s", ids["minutes"]) == 1 and w.as_("olga", "select title from public.documents", aal="aal1") == [("minutes",)]
+def test_sensitive_records_need_numbers_covered(w):
+    for f in ("bank_statements", "canceled_checks", "receipts", "reimbursements", "vendor_invoices", "taxes", "backup"): w.fails("kate", DOC, w.a, f, "x", "members", f"{w.a}/{f}", False, match="numbers_covered"); w.as_("kate", DOC, w.a, f, "x", "members", f"{w.a}/{f}", True)
+def test_tenants_open_only_governing_documents(w):
+    for f in ("rules", "minutes", "financials", "bank_statements"): w.as_("kate", "insert into storage.objects(bucket_id,name) values ('documents',%s)", f"{w.a}/{f}"); w.as_("kate", DOC, w.a, f, f, "members", f"{w.a}/{f}", True)
+    for q in ("select title from public.documents", "select split_part(name,'/',2) from storage.objects"):
+        s = lambda n: {r[0] for r in w.as_(n, q, aal="aal1")}; assert s("tina") == {"rules"} and s("olga") == {"rules", "minutes", "financials", "bank_statements"} and s("eve") == set()
+def test_budgets_and_accounts_are_readable_by_owners_only(w):
+    q = "insert into public.budgets values (%s,2026,%s,12000)"; w.as_("kate", q, w.a, acct(w, "6020"))
+    for n in ("bea", "olga", "eve"): w.fails(n, "insert into public.budgets values (%s,2026,%s,1)", w.a, acct(w, "6000"), match="row-level security")
+    r = lambda n, l="aal1": len(w.as_(n, "select * from public.budgets", aal=l)); assert (r("olga"), r("tina"), r("eve"), r("bea", "aal2")) == (1, 0, 0, 1); assert len(w.as_("olga", "select * from public.accounts where association_id=%s", w.a, aal="aal1")) == 21 and w.as_("tina", "select * from public.accounts") == []
+def test_opening_balance_is_not_income_and_is_paid_like_dues(w):
+    e = charge(w, "1", 7500, "ev_charging", due="2025-01-01"); o = charge(w, "1", 30000, "opening_balance"); pay(w, "1", 30000); assert (paid(w, o), paid(w, e)) == (30000, 0)
+    assert ("invoice", "x", "Unit 1", "3000 Operating fund balance", 0, 30000) in w.as_("kate", GL, w.a)
