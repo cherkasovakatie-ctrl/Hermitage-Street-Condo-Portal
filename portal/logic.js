@@ -13,12 +13,14 @@
     if (cell || row.length) { row.push(cell); rows.push(row); }
     return rows.map(r => r.map(x => x.trim())).filter(r => r.some(Boolean));
   }
+  // A date as YYYY-MM-DD, '' when the cell is empty, or null when it is not a real date.
+  function moveIn(s) { if (!s) return ''; const m = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(s), u = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(s), [y, mo, d] = m ? m.slice(1) : u ? [u[3], u[1], u[2]] : []; if (!y) return null; const v = `${y}-${mo.padStart(2, '0')}-${d.padStart(2, '0')}`, t = new Date(v + 'T12:00'); return !isNaN(t) && iso(t) === v ? v : null; }
   function unitsFromCsv(text) {
     const [head, ...rows] = csv(text); if (!head) return { units: [], errors: ['The file is empty.'] };
     const at = n => head.findIndex(h => h.toLowerCase() === n), u = at('unit'), errors = [], seen = new Set();
-    if (u < 0) return { units: [], errors: ['The first row needs a column named Unit. Address, Owner and Email are optional.'] };
+    if (u < 0) return { units: [], errors: ['The first row needs a column named Unit. Address, Owner, Email and Move-in are optional.'] };
     const get = (r, n) => (at(n) < 0 ? '' : r[at(n)] || '');
-    const units = rows.map((r, i) => { const x = { label: r[u] || '', address: get(r, 'address'), owner: get(r, 'owner'), email: get(r, 'email').toLowerCase() };
+    const units = rows.map((r, i) => { const x = { label: r[u] || '', address: get(r, 'address'), owner: get(r, 'owner'), email: get(r, 'email').toLowerCase(), movedIn: moveIn(get(r, 'move-in')) }; if (x.movedIn === null) errors.push(`Row ${i + 2} has a move-in date that does not look right. Write it as 2014-07-01 or 7/1/2014.`);
       if (!x.label) errors.push(`Row ${i + 2} has no unit.`); else if (seen.has(x.label)) errors.push(`Unit ${x.label} appears twice.`); seen.add(x.label);
       if (x.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(x.email)) errors.push(`Row ${i + 2} has an email that does not look right.`); if (x.email && !x.owner) errors.push(`Row ${i + 2} has an email but no owner name.`); return x; });
     return { units, errors };
@@ -137,10 +139,22 @@
     if (span) { const l = years.filter(y => y >= Number(span[1]) && y <= Number(span[2])); return l.length ? l : years; }
     return years.filter(y => (withNext || y <= now) && (!back || y >= now - Number(back[1])));
   }
+  // ---------- board review ----------
+  const book = (lines, accountCode, to) => lines.filter(l => code(l) === accountCode && l.entry_date <= to).reduce((n, l) => n + signed(l), 0);
+  // Unpaid assessments at the end of a period, by how many days they were late then.
+  const LATE = [30, 60, 90, Infinity], DUES_KINDS = ['regular_assessment', 'special_assessment', 'opening_balance'];
+  function aging(invoices, payments, allocations, to) {
+    const got = new Map(payments.filter(p => !p.voided_at && p.received_on <= to).map(p => [p.id, 1])), paid = {}, units = {};
+    for (const x of allocations) if (got.has(x.payment_id)) paid[x.invoice_id] = (paid[x.invoice_id] || 0) + Number(x.amount_cents);
+    for (const i of invoices) { if (i.voided_at || i.due_on >= to || !DUES_KINDS.includes(i.kind)) continue; const owed = Number(i.amount_cents) - (paid[i.id] || 0); if (owed <= 0) continue; const days = Math.round((new Date(to + 'T12:00') - new Date(i.due_on + 'T12:00')) / 864e5), u = units[i.unit_id] ||= [0, 0, 0, 0, 0]; u[LATE.findIndex(n => days <= n)] += owed; u[4] += owed; }
+    return units;
+  }
+  // Civil Code 5501: every director reviews it, or the treasurer and at least one other director do.
+  const reviewed = (signers, treasurers, size) => { const n = new Set(signers).size; return !!size && n >= size || n >= 2 && signers.some(s => treasurers.includes(s)); };
   // US numbers are typed as (818) 555-0142 and stored as 10 digits. A number that starts with + keeps its country code.
   const usDigits = s => { const d = String(s ?? '').replace(/\D/g, ''); return d.length > 10 && d[0] === '1' ? d.slice(1) : d; };
   function phoneMask(s) { s = String(s ?? '').trim(); if (s[0] === '+') return '+' + s.replace(/\D/g, '').slice(0, 15); const d = usDigits(s).slice(0, 10); return d.length < 4 ? (d ? '(' + d : '') : `(${d.slice(0, 3)}) ${d.slice(3, 6)}${d.length > 6 ? '-' + d.slice(6) : ''}`; }
   // Returns the number to store, '' for an empty box, or null when the number is incomplete.
   function phoneValue(s) { s = String(s ?? '').trim(); if (!s) return ''; if (s[0] === '+') { const v = '+' + s.replace(/\D/g, ''); if (/^\+1[2-9]\d{2}[2-9]\d{6}$/.test(v)) return v.slice(2); return /^\+(?!1)[1-9]\d{7,14}$/.test(v) ? v : null; } const d = usDigits(s); return /^[2-9]\d{2}[2-9]\d{6}$/.test(d) ? d : null; }
-  root.Logic = { phoneMask, phoneValue, portion, cashEntries, visibleYears, monthly, period, fiscalYear, statements, register, FUNDS, ledger, usual, entryLines, cents, usd, iso, csv, unitsFromCsv, toCsv, status };
+  root.Logic = { book, aging, reviewed, monthEnd, phoneMask, phoneValue, portion, cashEntries, visibleYears, monthly, period, fiscalYear, statements, register, FUNDS, ledger, usual, entryLines, cents, usd, iso, csv, unitsFromCsv, toCsv, status };
 })(typeof window !== 'undefined' ? window : globalThis);

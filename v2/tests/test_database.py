@@ -40,7 +40,7 @@ def w(database):
         w.p = {}
         for n, unit, rel, role in (("olga", "1", "owner", "owner"), ("omar", "2", "owner", "owner"), ("tina", "1", "tenant", "tenant"), ("bea", None, None, "board")):
             w.p[n] = w.as_("kate", "insert into public.people(association_id,full_name,email) values (%s,%s,%s) returning id", w.a, n, f"{n}@example.test")[0][0]
-            if unit: w.as_("kate", "insert into public.unit_people(association_id,unit_id,person_id,relation) values (%s,%s,%s,%s)", w.a, w.u[unit], w.p[n], rel)
+            if unit: w.as_("kate", "insert into public.unit_people(association_id,unit_id,person_id,relation,starts_on) values (%s,%s,%s,%s,'2020-01-01')", w.a, w.u[unit], w.p[n], rel)
             w.as_("kate", "insert into public.invitations(association_id,email,role,person_id) values (%s,%s,%s,%s)", w.a, f"{n}@example.test", role, w.p[n])
             assert w.as_(n, "select public.accept_invitations()", aal="aal1")[0][0] == 1
         yield w
@@ -238,3 +238,32 @@ def test_incomplete_phone_numbers_are_refused(w):
     q = "update public.people set phone=%s where association_id=%s"
     for good in ("8186410142", "+380441234567", None): assert w.as_("kate", q, good, w.a) > 0
     for bad in ("818641", "(818) 641-0142", "1186410142", "+38", ""): w.fails("kate", q, bad, w.a, match="phone_is_complete")
+def test_new_owner_sees_only_their_own_period(w):
+    w.root("alter table public.unit_people disable trigger user"); link = "update public.unit_people set starts_on=%s, ends_on=%s where unit_id=%s and person_id=%s"
+    w.root(link, "2020-01-01", None, w.u["1"], w.p["olga"]); w.root("insert into public.unit_people values (%s,%s,%s,'owner','2026-03-01',null)", w.a, w.u["1"], w.p["omar"])
+    old = charge(w, "1", 40000, due="2026-02-01"); new = charge(w, "1", 50000, due="2026-03-01"); pay(w, "1", 10000, "2026-02-05"); pay(w, "1", 50000, "2026-03-05")
+    for d, t in (("2026-02-01", "old letter"), ("2026-03-02", "new letter")): w.as_("kate", "insert into storage.objects(bucket_id,name) values ('documents',%s)", f"{w.a}/{t}"); w.as_("kate", "insert into public.documents(association_id,unit_id,folder,title,document_date,access,storage_path) values (%s,%s,'unit_file',%s,%s,'unit',%s)", w.a, w.u["1"], t, d, f"{w.a}/{t}")
+    see = lambda n: (w.as_(n, "select id from public.invoices where unit_id=%s order by due_on", w.u["1"], aal="aal1"), w.as_(n, "select amount_cents::int from public.payments where unit_id=%s order by received_on", w.u["1"], aal="aal1"), [r[0] for r in w.as_(n, "select title from public.documents where unit_id=%s order by title", w.u["1"], aal="aal1")], dict(w.as_(n, "select label,balance_cents::int from public.balances_by_unit(%s)", w.a, aal="aal1"))["1"])
+    assert see("omar") == ([(new,)], [(50000,)], ["new letter"], 0) and see("olga") == ([(old,), (new,)], [(10000,), (50000,)], ["new letter", "old letter"], 30000)
+    m = {(str(a), b): c for a, b, _, c in w.as_("omar", "select * from public.received_by_month(%s)", w.a, aal="aal1")}; assert m == {("2026-02-01", None): 10000, ("2026-03-01", w.u["1"]): 50000}
+    assert w.as_("omar", "select count(*) from storage.objects", aal="aal1") == [(1,)] and dict(w.as_("kate", "select label,balance_cents::int from public.balances_by_unit(%s)", w.a))["1"] == 30000
+    w.root(link, "2020-01-01", "2026-02-28", w.u["1"], w.p["olga"]); assert w.as_("olga", "select * from public.invoices", aal="aal1") == []; assert w.p["olga"] not in {r[0] for r in w.as_("omar", "select person_id from public.unit_people where unit_id=%s", w.u["1"], aal="aal1")}
+def test_only_directors_sign_reviews(w):
+    q = "insert into public.review_signoffs(association_id,month,item) values (%s,'2026-01-01',%s)"; w.as_("bea", q, w.a, "a")
+    for n, l in (("kate", "aal2"), ("olga", "aal2"), ("bea", "aal1"), ("eve", "aal2")): w.fails(n, q, w.a, "b", aal=l, match="row-level security")
+    w.fails("bea", "insert into public.review_signoffs(association_id,month,item,user_id) values (%s,'2026-01-01','b',%s)", w.a, w.users["kate"], match="permission denied"); w.fails("bea", "insert into public.review_signoffs(association_id,month,item) values (%s,'2099-01-01','b')", w.a, match="row-level security")
+    r = "insert into public.review_months values (%s,'2026-01-01','2026-02-10')"; w.fails("bea", r, w.a, match="row-level security"); w.as_("kate", r, w.a)
+    w.fails("bea", q, w.a, "b", match="row-level security"); assert w.as_("bea", "delete from public.review_signoffs") == 0; assert w.as_("olga", "select * from public.review_signoffs", aal="aal1") == [] and len(w.as_("kate", "select * from public.review_signoffs")) == 1
+    w.as_("kate", "update public.memberships set is_treasurer=true where role='board' and association_id=%s", w.a); w.fails("kate", "update public.memberships set is_treasurer=true where role='owner' and association_id=%s", w.a, match="treasurer_is_a_director")
+def test_upgrades_and_laws(w):
+    q = "insert into public.unit_upgrades(association_id,unit_id,kind,place) values (%s,%s,'ev_charger','common')"; w.as_("kate", q, w.a, w.u["1"]); w.fails("bea", q, w.a, w.u["1"], match="row-level security")
+    n = lambda t, u: len(w.as_(u, f"select * from public.{t}", aal="aal1")); assert (n("unit_upgrades", "olga"), n("unit_upgrades", "omar"), n("unit_upgrades", "tina")) == (1, 0, 0)
+    assert (n("law_updates", "olga"), n("law_updates", "tina")) == (17, 0); assert w.as_("olga", "update public.law_updates set progress='done'", aal="aal1") == 0; w.fails("kate", "update public.law_updates set url='javascript:x' where association_id=%s", w.a, match="check constraint")
+def test_access_codes_stay_out_of_reach_and_out_of_the_log(w):
+    save = "select public.save_access_code(%s,%s,'Gate','',%s)"; k = w.as_("kate", save, w.a, None, "4821")[0][0]; show = "select public.show_access_code(%s)"
+    for n in ("olga", "omar"): assert w.as_(n, show, k, aal="aal1") == [("4821",)]
+    assert w.as_("bea", show, k) == [("4821",)]
+    for n, l in (("tina", "aal1"), ("eve", "aal2"), ("kate", "aal1")): w.fails(n, show, k, aal=l, match="permission")
+    w.fails(None, show, k, match="permission denied"); w.fails("bea", save, w.a, None, "1", match="permission"); w.fails("eve", save, w.b, k, "1", match="no longer exists"); w.fails("kate", "select * from app.access_code_values", match="permission denied")
+    log = w.root("select action,coalesce(old_row::text,'')||coalesce(new_row::text,'') from public.audit_log where table_name='access_codes'"); assert [x[0] for x in log].count("view") == 3 and not any("4821" in x[1] for x in log)
+    w.as_("kate", save, w.a, k, ""); assert w.as_("kate", show, k) == [("4821",)]; w.as_("kate", save, w.a, k, "77"); assert w.as_("kate", show, k) == [("77",)]; w.root("update public.memberships set active=false where user_id=%s", w.users["olga"]); w.fails("olga", show, k, aal="aal1", match="permission")
