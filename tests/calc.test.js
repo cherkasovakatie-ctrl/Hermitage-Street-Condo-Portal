@@ -1,0 +1,13 @@
+const test=require('node:test'),eq=require('node:assert/strict').equal;require('../calc.js');
+const S=require('../data.sample.json'),m=S['months/2026-11'],P=Object.entries(S).filter(([k])=>k.startsWith('payments/')).map(([,v])=>v),b=S['budgets/2026'];
+const s=HOA.summarize('2026-11',m,P,b);
+test('operating reconciliation matches the workbook',()=>{eq(s.op.end,5675);eq(s.op.adjusted,5675);eq(s.op.outstanding,265);eq(s.op.difference,0)});
+test('reserve reconciliation matches the workbook',()=>{eq(s.res.end,20504.2);eq(s.res.difference,0)});
+test('income and expense matches the workbook',()=>{eq(s.spent,1425);eq(s.planned,1435);eq(s.net,575);eq(s.lines.find(l=>l.name==='Repairs and maintenance').variance,30)});
+test('ledger balances and matches the workbook total',()=>{const l=HOA.ledger('2026-11',m,P);eq(l.debits,6029.2);eq(l.credits,6029.2)});
+test('ledger never names a unit',()=>{eq(HOA.ledger('2026-11',m,P).rows.some(r=>/unit/i.test(r.text)),false)});
+test('dues totals',()=>{const t=HOA.duesTotals(S['dues/2026-11'].units);eq(t.owed,400);eq(t.collected,1600)});
+test('an error of one cent is reported',()=>{eq(HOA.summarize('2026-11',{...m,opBank:5540.01},P,b).op.difference,0.01)});
+test('check clearing next month stays outstanding this month',()=>{const q=P.map(p=>p.cleared?p:{...p,cleared:'2026-12'});eq(HOA.summarize('2026-11',m,q,b).op.outstanding,265);eq(HOA.outstandingAt(q,'2026-12').length,0)});
+test('unknown category still counted',()=>{const q=[...P,{date:'2026-11-30',payee:'x',category:'Odd',amount:10,cleared:''}];const r=HOA.summarize('2026-11',m,q,b);eq(r.lines.reduce((t,l)=>t+l.actual,0),r.spent)});
+test('year rollover',()=>eq(HOA.nextMonth('2026-12'),'2027-01'));

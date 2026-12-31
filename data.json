@@ -1,0 +1,193 @@
+{
+ "settings/main": {
+  "name": "Sample five-unit HOA",
+  "units": 5,
+  "sample": true
+ },
+ "months/2026-11": {
+  "opStart": 6000,
+  "opBank": 5540,
+  "opTransit": 400,
+  "resStart": 20000,
+  "resBank": 20504.2,
+  "transfer": 500,
+  "interest": 4.2,
+  "resSpent": 0,
+  "priorOwed": 0,
+  "billed": 2000,
+  "collected": 1600,
+  "owed": 400,
+  "note": ""
+ },
+ "dues/2026-11": {
+  "units": [
+   {
+    "unit": "1",
+    "prior": 0,
+    "billed": 400,
+    "paid": 400
+   },
+   {
+    "unit": "2",
+    "prior": 0,
+    "billed": 400,
+    "paid": 400
+   },
+   {
+    "unit": "3",
+    "prior": 0,
+    "billed": 400,
+    "paid": 400
+   },
+   {
+    "unit": "4",
+    "prior": 0,
+    "billed": 400,
+    "paid": 0
+   },
+   {
+    "unit": "5",
+    "prior": 0,
+    "billed": 400,
+    "paid": 400
+   }
+  ]
+ },
+ "budgets/2026": {
+  "lines": {
+   "Insurance": 450,
+   "Landscaping": 200,
+   "Water / sewer": 300,
+   "Bookkeeping": 200,
+   "Repairs and maintenance": 150,
+   "Trash": 85,
+   "Administrative / other": 50
+  }
+ },
+ "payments/check-1001": {
+  "check": "1001",
+  "date": "2026-11-03",
+  "payee": "Sample Insurance Co.",
+  "description": "Master policy premium",
+  "category": "Insurance",
+  "amount": 450,
+  "approved": "2026-10-28",
+  "cleared": "2026-11"
+ },
+ "payments/check-1002": {
+  "check": "1002",
+  "date": "2026-11-05",
+  "payee": "Sample Landscaping",
+  "description": "Monthly landscaping",
+  "category": "Landscaping",
+  "amount": 200,
+  "approved": "2026-10-28",
+  "cleared": "2026-11"
+ },
+ "payments/check-1003": {
+  "check": "1003",
+  "date": "2026-11-10",
+  "payee": "City Water & Sewer",
+  "description": "Water and sewer",
+  "category": "Water / sewer",
+  "amount": 310,
+  "approved": "2026-10-28",
+  "cleared": "2026-11"
+ },
+ "payments/check-1004": {
+  "check": "1004",
+  "date": "2026-11-15",
+  "payee": "Sample Bookkeeper",
+  "description": "Bookkeeping fee",
+  "category": "Bookkeeping",
+  "amount": 200,
+  "approved": "2026-10-28",
+  "cleared": "2026-11"
+ },
+ "payments/check-1005": {
+  "check": "1005",
+  "date": "2026-11-20",
+  "payee": "Sample Handyman",
+  "description": "Gate repair",
+  "category": "Repairs and maintenance",
+  "amount": 180,
+  "approved": "2026-11-12",
+  "cleared": ""
+ },
+ "payments/check-1006": {
+  "check": "1006",
+  "date": "2026-11-25",
+  "payee": "Sample Waste Svc",
+  "description": "Trash service",
+  "category": "Trash",
+  "amount": 85,
+  "approved": "2026-10-28",
+  "cleared": ""
+ },
+ "records/budget": {
+  "title": "Annual budget 2026",
+  "type": "Financial",
+  "status": "Needed",
+  "date": "",
+  "link": "",
+  "note": ""
+ },
+ "records/statements": {
+  "title": "Bank statements, November 2026",
+  "type": "Financial",
+  "status": "Needed",
+  "date": "",
+  "link": "",
+  "note": ""
+ },
+ "records/insurance": {
+  "title": "Insurance summary",
+  "type": "Insurance",
+  "status": "Needed",
+  "date": "",
+  "link": "",
+  "note": ""
+ },
+ "records/reserve": {
+  "title": "Reserve study",
+  "type": "Financial",
+  "status": "Needed",
+  "date": "",
+  "link": "",
+  "note": ""
+ },
+ "records/ccrs": {
+  "title": "CC&Rs and bylaws",
+  "type": "Governing",
+  "status": "Needed",
+  "date": "",
+  "link": "",
+  "note": ""
+ },
+ "records/minutes": {
+  "title": "Board meeting minutes",
+  "type": "Meetings",
+  "status": "Needed",
+  "date": "",
+  "link": "",
+  "note": ""
+ },
+ "issues/gate": {
+  "title": "Gate repair",
+  "status": "Done",
+  "due": "2026-11-20",
+  "note": "Paid with check 1005."
+ },
+ "issues/budget27": {
+  "title": "Approve the 2027 budget",
+  "status": "Open",
+  "due": "2027-01-31",
+  "note": ""
+ },
+ "issues/trees": {
+  "title": "Get three tree trimming bids",
+  "status": "In progress",
+  "due": "2027-02-15",
+  "note": "One bid received."
+ }
+}

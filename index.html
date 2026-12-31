@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>HOA owner portal</title>
+<meta name="robots" content="noindex,nofollow">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0a0d18);--ink:light-dark(#0b0f1c,#eef1fb);--mute:light-dark(#4a5268,#a9b2cc);--zone:light-dark(#eef2ff,#151b30);--line:light-dark(#ccd5f0,#2c3658);--blue:light-dark(#1240e0,#8ea6ff);--bad:light-dark(#b3201b,#ff9a90)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3,.fig{font-family:"Space Grotesk",Inter,sans-serif;font-weight:600;line-height:1.1;margin:0}h2{font-size:24px}p{margin:0;max-width:68ch}
+.w{max-width:1160px;margin:auto;padding-inline:max(16px,3vw)}.mute{color:var(--mute)}small{font-size:14px}[hidden]{display:none!important}
+button,select,input,textarea{font:inherit;color:inherit;min-height:44px;border-radius:6px;border:1px solid var(--line);background:var(--bg);padding:8px 12px}
+button{cursor:pointer;font-weight:500}button.go{background:#1240e0;border-color:#1240e0;color:#fff}:focus-visible{outline:3px solid var(--blue);outline-offset:2px}a{color:var(--blue)}
+table{width:100%;border-collapse:collapse}th,td{text-align:start;padding:10px 12px 10px 0;border-bottom:1px solid var(--line);vertical-align:top}th{font-weight:600;font-size:14px;color:var(--mute)}.n{text-align:end;font-variant-numeric:tabular-nums;white-space:nowrap}tr.t td{font-weight:600}.bad{color:var(--bad)}
+.scroll{overflow-x:auto}
+@media(max-width:600px){table{font-size:15px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;color:var(--mute);white-space:normal}.stack td:empty{display:none}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style></head><body>
+<style>
+header{background:#1240e0;color:#fff}header .w{display:flex;align-items:end;gap:20px;justify-content:space-between;padding-top:22px}
+header h1{font-size:clamp(26px,4vw,38px)}header p{color:#dfe6ff;padding-block:6px 22px}header svg{width:210px;flex:none;display:block}@media(max-width:560px){header svg{display:none}}
+nav{border-bottom:1px solid var(--line);background:var(--bg);position:sticky;top:0;z-index:2}nav .w{display:flex;gap:4px;overflow-x:auto}nav a{flex:none;padding:12px 12px 10px;min-height:44px;color:var(--ink);text-decoration:none;border-bottom:3px solid transparent;font-weight:500}nav a[aria-current]{border-color:var(--blue);color:var(--blue)}
+#note{background:var(--zone);padding-block:10px;font-size:14px}
+</style>
+<header><div class="w"><div><h1 id="name">HOA owner portal</h1><p>Financials, payments, dues, records and open issues for all owners</p></div>
+<svg viewBox="0 0 210 92" aria-hidden="true"><path d="M8 20h194v72H8z" fill="#fff"/><path d="M2 12h206v10H2z" fill="#0a2796"/><path d="M8 22h194v6H8z" fill="#c9d5ff"/><g id="doors"></g><path d="M0 88h210v4H0z" fill="#0a2796"/></svg></div></header>
+<nav aria-label="Sections"><div class="w" id="nav"></div></nav>
+<div id="note"><div class="w"><span id="sample" hidden><b>Sample data.</b> All names and amounts are fictional. </span>Unofficial portal maintained by an owner. It records and reports only, and it cannot move money.</div></div>
+<style>
+main{padding-block:26px 60px}.bar{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;margin-bottom:22px}.bar label{display:flex;gap:10px;align-items:center;font-weight:500}.acts{display:flex;flex-wrap:wrap;gap:8px}
+.lead{font-family:"Space Grotesk",sans-serif;font-weight:600;font-size:clamp(26px,4vw,40px);line-height:1.08;max-width:22ch;margin-bottom:22px}
+.figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));border-block:2px solid var(--ink);margin-bottom:34px}.figs div{padding:14px 14px 14px 0}.fig{font-size:28px;display:block}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,400px),1fr));gap:34px}section h2{margin-bottom:12px}section{margin-bottom:34px}
+.row{padding:8px 0}.row>div:first-child{display:flex;justify-content:space-between;gap:12px}.track{position:relative;height:14px;background:var(--zone);margin-top:5px}.track i{position:absolute;inset:0 auto 0 0;background:var(--blue)}.track b{position:absolute;top:-3px;bottom:-3px;width:2px;background:var(--ink)}
+.item{padding:14px 0;border-bottom:1px solid var(--line);display:flex;gap:14px;justify-content:space-between;align-items:start;flex-wrap:wrap}.item h3{font-size:18px}.tag{font-size:14px;font-weight:600;color:var(--blue)}
+dialog{width:min(620px,calc(100vw - 24px));max-height:88dvh;overflow:auto;border:0;border-radius:10px;background:var(--bg);color:var(--ink);padding:22px}dialog::backdrop{background:#0009}
+.f{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));gap:14px;margin:16px 0}.f label{display:block;font-weight:500;font-size:14px}.f :is(input,select,textarea){display:block;width:100%;margin-top:4px;font-size:16px}.f .wide{grid-column:1/-1}.f h3{grid-column:1/-1;font-size:17px;margin-top:6px}
+</style>
+<section id="gate" class="w" hidden style="padding-block:40px"><h2>Enter the owners' password</h2><p class="mute">The records are encrypted. Ask the portal editor if you don't have the password.</p>
+<form id="gform" style="max-width:420px;margin-top:16px"><label for="pw" style="font-weight:500">Password</label><input id="pw" type="password" autocomplete="current-password" required style="width:100%;margin:4px 0 12px"><p id="gerr" class="bad" role="alert"></p><button class="go" id="gopen">Open records</button></form></section>
+<main class="w" id="main"><p id="status" role="status">Loading the HOA records…</p><div id="view"></div></main>
+<footer class="w" style="padding-block:20px 48px;border-top:1px solid var(--line)"><div class="acts" id="foot" hidden><button type="button" id="emode">Editor mode</button><span class="acts" id="etools" hidden><button type="button" id="eset">Portal settings</button><button type="button" id="eempty">Clear all records</button><button type="button" class="go" id="esave">Save encrypted file</button></span></div><p id="emsg" class="mute" role="status" style="margin-top:10px;font-size:14px"></p></footer>
+<dialog id="sdlg" aria-labelledby="sh"><form id="sform"><h2 id="sh">Save encrypted file</h2><p class="mute">Every owner needs this password. It cannot be recovered, so keep it in a password manager.</p><div class="f"><label class="wide">Password, at least 16 characters<input id="spw" type="text" autocomplete="off" spellcheck="false" minlength="16" required></label></div><p id="serr" class="bad" role="alert"></p><div class="acts"><button class="go">Encrypt and download</button><button type="button" id="sgen">Create a strong password</button><button type="button" id="scan">Cancel</button></div></form></dialog>
+<dialog id="dlg" aria-labelledby="dt"><form id="form"><h2 id="dt"></h2><p id="dh" class="mute"></p><div class="f" id="fields"></div><p id="err" class="bad" role="alert"></p><div class="bar" style="margin:14px 0 0"><div class="acts"><button class="go" id="save">Save</button><button type="button" id="cancel">Cancel</button></div><button type="button" id="del" hidden>Delete</button></div></form></dialog>
+<script src="calc.js"></script>
+<script src="vault.js"></script>
+<script src="store.js"></script>
+<script src="app.js"></script></body></html>
