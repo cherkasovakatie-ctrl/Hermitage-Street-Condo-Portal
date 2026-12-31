@@ -51,7 +51,7 @@ def test_manager_sets_up_and_each_owner_sees_only_their_own(stack, tmp_path):
         m.fill("Add invoice", description="x", amount_cents="4o0"); expect(p.locator("#de")).to_contain_text("needs an amount"); p.click("#dc")
         m.go("payments"); m.do("Record payment", unit_id="Unit 1", amount_cents="800", reference="Check 101"); m.do("Record payment", unit_id="Unit 2", amount_cents="100")
         m.fill("Record payment", unit_id="Unit 2", amount_cents="1", reference="1234 5678 9012"); expect(p.locator("#de")).to_contain_text("Do not enter bank"); p.click("#dc"); m.shot("payments")
-        m.go("documents"); m.do("Upload document", title="House rules", folder="Rules", access="All owners and tenants", f=str(pdf)); m.do("Upload document", title="Draft contract", folder="Contracts", access="Board and manager only", f=str(pdf))
+        m.go("documents"); m.do("Upload document", title="House rules", folder="Rules", access="All owners and tenants", f=str(pdf)); m.do("Upload document", title="Statement of Information", folder="State filings", access="Board and manager only", f=str(pdf)); m.do("Upload document", title="Draft contract", folder="Contracts", access="Board and manager only", f=str(pdf))
         m.fill("Upload document", title="S", folder="Executive session", access="All owners and tenants", f=str(pdf)); expect(p.locator("#de")).to_contain_text("board and manager only"); p.click("#dc")
         with p.expect_popup() as pop: p.locator(".item", has_text="House rules").locator("text=Open").click()
         pop.value.close(); m.go("units"); expect(p.locator(".card").nth(0)).to_contain_text("$0.00"); expect(p.locator(".card").nth(1)).to_contain_text("$700.00"); m.shot("units"); m.go("dashboard"); m.shot("dash")
