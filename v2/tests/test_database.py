@@ -130,7 +130,7 @@ def test_records_cannot_mix_associations(w):
     x = w.as_("eve", "insert into public.units(association_id,label) values (%s,'1') returning id", w.b)[0][0]
     w.fails("kate", "insert into public.invoices(association_id,unit_id,kind,description,amount_cents,due_on) values (%s,%s,'fine','x',1,'2026-01-01')", w.a, x, match="foreign key")
 def test_owner_updates_only_own_contact(w):
-    q = "select public.update_my_contact(%s,'new@example.test','555-0100','PO Box 1','email',false)"; w.as_("olga", q, w.p["olga"], aal="aal1"); w.fails("olga", q, w.p["omar"], match="Not allowed")
+    q = "select public.update_my_contact(%s,'new@example.test','8186410100','PO Box 1','email',false)"; w.as_("olga", q, w.p["olga"], aal="aal1"); w.fails("olga", q, w.p["omar"], match="Not allowed")
 def test_company_manager_sees_all_its_associations(w):
     w.user("mia"); c = w.root("insert into public.companies(name) values ('Co') returning id")[0][0]; w.root("insert into public.company_managers values (%s,%s)", c, w.users["mia"]); w.root("update public.associations set company_id=%s where id=%s", c, w.a)
     assert w.as_("mia", "select name from public.associations") == [("Test HOA",)] and w.as_("mia", "select label from public.units order by 1") == [("1",), ("2",)]
@@ -234,3 +234,7 @@ def test_budget_months_and_bank_accounts(w):
 def test_special_assessments_are_kept_apart_from_dues(w):
     charge(w, "1", 700000, "special_assessment"); assert any(r[3:] == ("4010 Special assessment income", 0, 700000) for r in [(*x[:3], *x[3:]) for x in w.as_("kate", GL, w.a)])
     w.as_("kate", "select public.record_payment(%s,'2026-06-04','check','',%s)", w.u["1"], json.dumps([{"kind": "special_assessment", "amount": 700000}])); assert w.as_("omar", "select unit_id, kind, amount_cents from public.received_by_month(%s)", w.a, aal="aal1") == [(None, "special_assessment", 700000)]
+def test_incomplete_phone_numbers_are_refused(w):
+    q = "update public.people set phone=%s where association_id=%s"
+    for good in ("8186410142", "+380441234567", None): assert w.as_("kate", q, good, w.a) > 0
+    for bad in ("818641", "(818) 641-0142", "1186410142", "+38", ""): w.fails("kate", q, bad, w.a, match="phone_is_complete")

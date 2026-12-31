@@ -69,11 +69,11 @@
   function portion(annual, months, k, start = 1) { const due = months && months.length ? months.map(m => (m - start + 12) % 12).sort((a, b) => a - b) : Array.from({ length: 12 }, (_, i) => i), p = due.indexOf(k); return p < 0 ? 0 : Math.round(annual * (p + 1) / due.length) - Math.round(annual * p / due.length); }
   const code = l => l.account.split(' ')[0], signed = l => Number(l.debit_cents) - Number(l.credit_cents);
   // Turns ledger entries into money actually received and paid. A bill entered before it was paid counts on the day it is paid.
-  // Returns [{ date, code, cents }]: code is an expense or income account, DUES for owner money posted by hand, or OTHER for loans, prepaid items and the like.
+  // Returns [{ date, code, cents }]: code is an expense or income account, DUES for owner money posted by hand, OTHER for loans, prepaid items and the like, or EQUITY for opening balances.
   function cashEntries(lines, accounts) {
     const by = new Map(accounts.map(a => [a.code, a])), groups = new Map(), out = [], bills = [];
     for (const l of lines) if (l.source === undefined || l.source === 'entry') { const id = l.source_id ?? `${l.entry_date}|${l.entry}|${l.reference}`; if (!groups.has(id)) groups.set(id, { date: l.entry_date, ref: l.reference || '', lines: [] }); groups.get(id).lines.push(l); }
-    const all = [...groups.values()].map(g => { const t = { cash: 0, owed: 0, due: 0, other: 0, cost: [], income: [] }; for (const l of g.lines) { const a = by.get(code(l)), v = signed(l); if (!a) t.other += v; else if (a.is_cash) t.cash += v; else if (a.code === '1200') t.due += v; else if (a.kind === 'asset') t.other += v; else if (a.kind === 'liability') t.owed += v; else if (a.kind === 'expense') t.cost.push([a.code, v]); else if (a.kind === 'income') t.income.push([a.code, v]); } return { ...g, ...t }; });
+    const all = [...groups.values()].map(g => { const t = { cash: 0, owed: 0, due: 0, other: 0, equity: 0, cost: [], income: [] }; for (const l of g.lines) { const a = by.get(code(l)), v = signed(l); if (!a) t.other += v; else if (a.is_cash) t.cash += v; else if (a.code === '1200') t.due += v; else if (a.kind === 'asset') t.other += v; else if (a.kind === 'liability') t.owed += v; else if (a.kind === 'equity') t.equity += v; else if (a.kind === 'expense') t.cost.push([a.code, v]); else if (a.kind === 'income') t.income.push([a.code, v]); } return { ...g, ...t }; });
     // On the same day, bills come before payments.
     all.sort((a, b) => a.date.localeCompare(b.date) || a.owed - b.owed);
     const put = (date, c, cents) => { if (cents) out.push({ date, code: c, cents }); };
@@ -83,7 +83,7 @@
       const unpaid = e.owed < 0 && cost > 0 ? Math.min(-e.owed, cost) : 0; let left = unpaid;
       const later = e.cost.map(([c, v], k) => { const x = k === e.cost.length - 1 ? left : Math.round(unpaid * v / (cost || 1)); left -= x; return [c, x]; });
       if (unpaid) bills.push({ ref: e.ref, total: unpaid, parts: later.filter(([, v]) => v) });
-      e.cost.forEach(([c, v], k) => put(e.date, c, v - later[k][1])); if (e.cash) { e.income.forEach(([c, v]) => put(e.date, c, v)); put(e.date, 'DUES', e.due); put(e.date, 'OTHER', e.other); }
+      e.cost.forEach(([c, v], k) => put(e.date, c, v - later[k][1])); if (e.cash) { e.income.forEach(([c, v]) => put(e.date, c, v)); put(e.date, 'DUES', e.due); put(e.date, 'OTHER', e.other); put(e.date, 'EQUITY', e.equity); }
       if (e.owed < 0 && e.cash) put(e.date, 'OTHER', e.owed + unpaid);
       // Which bill was paid: the same number, then the same amount, then the oldest.
       let pay = e.cash ? Math.max(0, e.owed) : 0;
@@ -125,9 +125,11 @@
     group('general'); group('maintenance', 'Maintenance and repairs'); group('utilities', 'Utilities'); group('', 'Other expenses');
     const rest2 = extra('OTHER'); if (rest2.some(Boolean)) line('Other payments, such as prepaid items or loans', rest2);
     const spent = add([flow(costs.filter(a => a.section !== 'capital').map(a => a.code), 1), rest2]), capex = flow(costs.filter(a => a.section === 'capital').map(a => a.code), 1), operating = add([total, back, other]).map((v, i) => v - spent[i]);
-    line('Total operating expenses', spent, 1); line('Net before CapEx', operating, 1); head('CapEx'); costs.filter(a => a.section === 'capital').forEach(a => line(a.name, paid(a.code))); line('Total CapEx', capex, 1); line('Special assessments received', special, 1); line('Net income or loss', operating.map((v, i) => v - capex[i] + special[i]), 1);
+    line('Total operating expenses', spent, 1); line('Net before CapEx', operating, 1); head('CapEx'); costs.filter(a => a.section === 'capital').forEach(a => line(a.name, paid(a.code))); line('Total CapEx', capex, 1); line('Special assessments received', special, 1); const result = operating.map((v, i) => v - capex[i] + special[i]); line('Net income or loss', result, 1);
+    // Proof against the ledger: what came in minus what went out must equal the change in the bank accounts, month by month.
+    const bank = add(codes(a => a.is_cash).map(c => net[c] || fresh())), opened = moved.EQUITY || fresh(), gaps = result.map((v, i) => i <= seen && !ahead(i) && bank[i] !== v - opened[i] ? i : -1).filter(i => i >= 0);
     const kinds = Array.from({ length: n }, (_, i) => ahead(i) ? 'Budget' : i >= start && i <= seen ? 'Actual' : '');
-    return { years, rows, now, kinds, yearKinds: years.map((_, y) => { const k = new Set(kinds.slice(y * 12, y * 12 + 12)); return k.has('Budget') ? (k.has('Actual') ? 'Forecast' : 'Budget') : k.has('Actual') ? 'Actual' : ''; }), months: Array.from({ length: n }, (_, i) => { const k = base + i; return [Math.floor(k / 12), k % 12 + 1]; }) };
+    return { years, rows, now, kinds, gaps, yearKinds: years.map((_, y) => { const k = new Set(kinds.slice(y * 12, y * 12 + 12)); return k.has('Budget') ? (k.has('Actual') ? 'Forecast' : 'Budget') : k.has('Actual') ? 'Actual' : ''; }), months: Array.from({ length: n }, (_, i) => { const k = base + i; return [Math.floor(k / 12), k % 12 + 1]; }) };
   }
   // The years a person chose to see: all, back:N (this year and N earlier ones), or FIRST-LAST.
   function visibleYears(years, choice, withNext, now) {
@@ -135,5 +137,10 @@
     if (span) { const l = years.filter(y => y >= Number(span[1]) && y <= Number(span[2])); return l.length ? l : years; }
     return years.filter(y => (withNext || y <= now) && (!back || y >= now - Number(back[1])));
   }
-  root.Logic = { portion, cashEntries, visibleYears, monthly, period, fiscalYear, statements, register, FUNDS, ledger, usual, entryLines, cents, usd, iso, csv, unitsFromCsv, toCsv, status };
+  // US numbers are typed as (818) 555-0142 and stored as 10 digits. A number that starts with + keeps its country code.
+  const usDigits = s => { const d = String(s ?? '').replace(/\D/g, ''); return d.length > 10 && d[0] === '1' ? d.slice(1) : d; };
+  function phoneMask(s) { s = String(s ?? '').trim(); if (s[0] === '+') return '+' + s.replace(/\D/g, '').slice(0, 15); const d = usDigits(s).slice(0, 10); return d.length < 4 ? (d ? '(' + d : '') : `(${d.slice(0, 3)}) ${d.slice(3, 6)}${d.length > 6 ? '-' + d.slice(6) : ''}`; }
+  // Returns the number to store, '' for an empty box, or null when the number is incomplete.
+  function phoneValue(s) { s = String(s ?? '').trim(); if (!s) return ''; if (s[0] === '+') { const v = '+' + s.replace(/\D/g, ''); if (/^\+1[2-9]\d{2}[2-9]\d{6}$/.test(v)) return v.slice(2); return /^\+(?!1)[1-9]\d{7,14}$/.test(v) ? v : null; } const d = usDigits(s); return /^[2-9]\d{2}[2-9]\d{6}$/.test(d) ? d : null; }
+  root.Logic = { phoneMask, phoneValue, portion, cashEntries, visibleYears, monthly, period, fiscalYear, statements, register, FUNDS, ledger, usual, entryLines, cents, usd, iso, csv, unitsFromCsv, toCsv, status };
 })(typeof window !== 'undefined' ? window : globalThis);
