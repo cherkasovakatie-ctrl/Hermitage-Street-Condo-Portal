@@ -208,7 +208,17 @@ def test_tenants_open_only_governing_documents(w):
 def test_budgets_and_accounts_are_readable_by_owners_only(w):
     q = "insert into public.budgets values (%s,2026,%s,12000)"; w.as_("kate", q, w.a, acct(w, "6020"))
     for n in ("bea", "olga", "eve"): w.fails(n, "insert into public.budgets values (%s,2026,%s,1)", w.a, acct(w, "6000"), match="row-level security")
-    r = lambda n, l="aal1": len(w.as_(n, "select * from public.budgets", aal=l)); assert (r("olga"), r("tina"), r("eve"), r("bea", "aal2")) == (1, 0, 0, 1); assert len(w.as_("olga", "select * from public.accounts where association_id=%s", w.a, aal="aal1")) == 21 and w.as_("tina", "select * from public.accounts") == []
+    r = lambda n, l="aal1": len(w.as_(n, "select * from public.budgets", aal=l)); assert (r("olga"), r("tina"), r("eve"), r("bea", "aal2")) == (1, 0, 0, 1); assert len(w.as_("olga", "select * from public.accounts where association_id=%s", w.a, aal="aal1")) == 32 and w.as_("tina", "select * from public.accounts") == []
 def test_opening_balance_is_not_income_and_is_paid_like_dues(w):
     e = charge(w, "1", 7500, "ev_charging", due="2025-01-01"); o = charge(w, "1", 30000, "opening_balance"); pay(w, "1", 30000); assert (paid(w, o), paid(w, e)) == (30000, 0)
     assert ("invoice", "x", "Unit 1", "3000 Operating fund balance", 0, 30000) in w.as_("kate", GL, w.a)
+
+def test_received_by_month_names_only_the_owners_own_unit(w):
+    split = json.dumps([{"kind": "regular_assessment", "amount": 50000}, {"kind": "ev_charging", "amount": 7500}]); w.as_("kate", "select public.record_payment(%s,'2026-03-04','check','',%s)", w.u["1"], split); pay(w, "2", 30000)
+    q = "select unit_id, kind, sum(amount_cents)::int from public.received_by_month(%s) group by 1,2"; r = lambda n, l="aal1": set(w.as_(n, q, w.a, aal=l))
+    assert r("kate", "aal2") == {(w.u["1"], "dues", 50000), (w.u["1"], "ev_charging", 7500), (w.u["2"], "dues", 30000)} == r("bea", "aal2")
+    assert r("omar") == {(None, "dues", 50000), (None, "ev_charging", 7500), (w.u["2"], "dues", 30000)} and r("tina") == r("eve", "aal2") == r("kate") == set()
+    w.fails(None, q, w.a, match="permission denied")
+def test_only_unused_expense_accounts_can_be_deleted(w):
+    q = "delete from public.accounts where id=%s"; assert w.as_("kate", q, acct(w, "7040")) == 1 and w.as_("kate", q, acct(w, "1200")) == 0 and w.as_("bea", q, acct(w, "7030")) == 0 and w.as_("olga", q, acct(w, "7030"), aal="aal1") == 0
+    post(w, "kate", "6020", "1000"); w.fails("kate", q, acct(w, "6020"), match="foreign key")
