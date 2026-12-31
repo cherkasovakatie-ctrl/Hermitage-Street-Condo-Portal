@@ -226,3 +226,8 @@ def test_dashboard_choice_is_private(w):
     q = "insert into public.preferences(dashboard_period) values (%s)"; w.as_("olga", q, "back:1", aal="aal1"); w.as_("kate", q, "all"); r = lambda n: w.as_(n, "select dashboard_period from public.preferences", aal="aal1")
     assert (r("olga"), r("kate"), r("omar")) == ([("back:1",)], [("all",)], []) and w.as_("omar", "update public.preferences set dashboard_period='all'") == 0
     w.fails("omar", "insert into public.preferences(user_id) values (%s)", w.users["bea"], match="row-level security"); w.fails("omar", q, "x", match="check constraint"); w.fails(None, "select * from public.preferences", match="permission denied")
+def test_budget_months_and_bank_accounts(w):
+    q = "insert into public.budgets values (%s,2027,%s,360000,%s)"; w.as_("kate", q, w.a, acct(w, "6000"), [7, 12])
+    for bad in ([], [0], [13], [7, 7], list(range(1, 13))): w.fails("kate", q, w.a, acct(w, "6020"), bad, match="check constraint")
+    assert w.root("select code from public.accounts where association_id=%s and is_cash order by 1", w.a) == [("1000",), ("1100",)]
+    w.fails("kate", "insert into public.accounts(association_id,code,name,kind,is_cash) values (%s,'6999','x','expense',true)", w.a, match="cash_is_an_asset")

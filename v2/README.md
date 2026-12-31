@@ -6,7 +6,7 @@ PostgreSQL schema for Supabase: units, people, invoices, payments, general ledge
 - Board and manager access is set per module and needs two-factor sign-in.
 - Invoices and payments are voided, never edited or deleted. Every change is logged.
 - Balance sheet, income statement, budget comparison and check register are computed from the posted ledger.
-- The dashboard shows every month and year. Months with entries show actuals; later months show the budget.
+- The dashboard is on the cash basis and shows every month and year. Months with money in or out show actuals; later months show the budget. The financial statements use the accrual or modified accrual basis.
 - Association records are kept permanently. A mistaken upload can be deleted for one day.
 - Bank statements, checks, invoices, receipts and tax returns can be shared with owners only after account and tax ID numbers are covered. Tenants open only shared CC&Rs, bylaws and rules.
 - Late fees and "owners see all balances" are off by default.

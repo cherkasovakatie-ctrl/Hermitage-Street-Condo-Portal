@@ -54,45 +54,79 @@
       const transfers = minus(totalAssets, add(add(totalLiabilities, sum(equity)), earned)); return { assets, liabilities, equity, totalAssets, totalLiabilities, earned, transfers }; };
     const before = new Date(p.from + 'T12:00'); before.setDate(before.getDate() - 1); const now = position(p.to), was = position(iso(before)), t = net(p.from, p.to), income = result(t), fund = r => minus(add(r.equity.reduce(add, zero), add(r.earned, r.transfers)), zero);
     const moved = minus(now.transfers, was.transfers), balance = { ...now, prior: minus(now.earned, income.net), current: income.net, totalFunds: fund(now) };
-    const plan = new Map(budgets.map(b => [b.account_id, Number(b.amount_cents)])), line = (a, actual, up) => { const annual = plan.get(a.id) || 0, toDate = Math.round(annual * p.months / 12), diff = up ? actual - toDate : toDate - actual; return { code: a.code, name: a.name, annual, toDate, actual, diff, pct: toDate ? diff / toDate : null }; };
+    const plan = new Map(budgets.map(b => [b.account_id, b])), first = Number(p.from.slice(5, 7)), line = (a, actual, up) => { const b = plan.get(a.id), annual = Number(b?.amount_cents || 0), toDate = Array.from({ length: p.months }, (_, k) => portion(annual, b?.months, k, first)).reduce((t, v) => t + v, 0), diff = up ? actual - toDate : toDate - actual; return { code: a.code, name: a.name, annual, toDate, actual, diff, pct: toDate ? diff / toDate : null }; };
     const group = (title, kind, f) => { const r = accounts.filter(a => a.kind === kind && a.fund === f && a.code !== TRANSFER).map(a => line(a, (kind === 'income' ? -1 : 1) * (t[a.code] || 0), kind === 'income')).filter(x => x.annual || x.actual), s = k => r.reduce((n, x) => n + x[k], 0), toDate = s('toDate'), diff = s('diff'); return { title, rows: r, total: { annual: s('annual'), toDate, actual: s('actual'), diff, pct: toDate ? diff / toDate : null } }; };
     const tr = by.get(TRANSFER), budget = [group('Operating income', 'income', 'operating'), group('Operating expenses', 'expense', 'operating'), ...(tr && (moved.reserve || plan.get(tr.id)) ? [(x => ({ title: 'Transfer to reserves', rows: [x], total: x }))(line({ ...tr, name: 'Transfer to reserves' }, moved.reserve, true))] : []), group('Reserve income', 'income', 'reserve'), group('Reserve expenses', 'expense', 'reserve')].filter(g => g.rows.length);
     return { balance, income, moved, budget, balanced: !unknown && now.transfers.total === (-(net('', p.to)[TRANSFER] || 0)) };
   }
   // Every line in the cash accounts, oldest first, with a running balance for each account.
   function register(lines, accounts, p) {
-    const cash = accounts.filter(a => a.kind === 'asset' && a.code !== '1200');
+    const cash = accounts.filter(a => a.is_cash);
     return cash.map(a => { const mine = lines.filter(l => l.account.split(' ')[0] === a.code && l.entry_date <= p.to).map((l, i) => [l, i]).sort(([x, i], [y, j]) => x.entry_date.localeCompare(y.entry_date) || i - j).map(([l]) => l), amount = l => Number(l.debit_cents) - Number(l.credit_cents); let run = mine.filter(l => l.entry_date < p.from).reduce((n, l) => n + amount(l), 0); const opening = run;
       return { code: a.code, name: a.name, opening, rows: mine.filter(l => l.entry_date >= p.from).map(l => ({ ...l, balance: run += amount(l) })), closing: run }; }).filter(a => a.opening || a.rows.length);
   }
-  // The board dashboard: one column for each month and one for each year. Months with posted entries show actuals.
-  // Later months show an equal share of that year's budget. The forecast assumes owners pay what they are billed.
+  // The part of a yearly budget that falls in one month. k counts fiscal months from 0. months lists the calendar months it is due, or is empty for every month.
+  function portion(annual, months, k, start = 1) { const due = months && months.length ? months.map(m => (m - start + 12) % 12).sort((a, b) => a - b) : Array.from({ length: 12 }, (_, i) => i), p = due.indexOf(k); return p < 0 ? 0 : Math.round(annual * (p + 1) / due.length) - Math.round(annual * p / due.length); }
+  const code = l => l.account.split(' ')[0], signed = l => Number(l.debit_cents) - Number(l.credit_cents);
+  // Turns ledger entries into money actually received and paid. A bill entered before it was paid counts on the day it is paid.
+  // Returns [{ date, code, cents }]: code is an expense or income account, DUES for owner money posted by hand, or OTHER for loans, prepaid items and the like.
+  function cashEntries(lines, accounts) {
+    const by = new Map(accounts.map(a => [a.code, a])), groups = new Map(), out = [], bills = [];
+    for (const l of lines) if (l.source === undefined || l.source === 'entry') { const id = l.source_id ?? `${l.entry_date}|${l.entry}|${l.reference}`; if (!groups.has(id)) groups.set(id, { date: l.entry_date, ref: l.reference || '', lines: [] }); groups.get(id).lines.push(l); }
+    const all = [...groups.values()].map(g => { const t = { cash: 0, owed: 0, due: 0, other: 0, cost: [], income: [] }; for (const l of g.lines) { const a = by.get(code(l)), v = signed(l); if (!a) t.other += v; else if (a.is_cash) t.cash += v; else if (a.code === '1200') t.due += v; else if (a.kind === 'asset') t.other += v; else if (a.kind === 'liability') t.owed += v; else if (a.kind === 'expense') t.cost.push([a.code, v]); else if (a.kind === 'income') t.income.push([a.code, v]); } return { ...g, ...t }; });
+    // On the same day, bills come before payments.
+    all.sort((a, b) => a.date.localeCompare(b.date) || a.owed - b.owed);
+    const put = (date, c, cents) => { if (cents) out.push({ date, code: c, cents }); };
+    for (const e of all) {
+      const cost = e.cost.reduce((t, [, v]) => t + v, 0), income = e.income.reduce((t, [, v]) => t + v, 0);
+      if (!e.cash && !e.owed) { if (cost + income === 0) [...e.cost, ...e.income].forEach(([c, v]) => put(e.date, c, v)); continue; }
+      const unpaid = e.owed < 0 && cost > 0 ? Math.min(-e.owed, cost) : 0; let left = unpaid;
+      const later = e.cost.map(([c, v], k) => { const x = k === e.cost.length - 1 ? left : Math.round(unpaid * v / (cost || 1)); left -= x; return [c, x]; });
+      if (unpaid) bills.push({ ref: e.ref, total: unpaid, parts: later.filter(([, v]) => v) });
+      e.cost.forEach(([c, v], k) => put(e.date, c, v - later[k][1])); if (e.cash) { e.income.forEach(([c, v]) => put(e.date, c, v)); put(e.date, 'DUES', e.due); put(e.date, 'OTHER', e.other); }
+      if (e.owed < 0 && e.cash) put(e.date, 'OTHER', e.owed + unpaid);
+      // Which bill was paid: the same number, then the same amount, then the oldest.
+      let pay = e.cash ? Math.max(0, e.owed) : 0;
+      while (pay > 0 && bills.length) { const b = bills.find(x => e.ref && x.ref === e.ref) || bills.find(x => x.total === pay) || bills[0], use = Math.min(pay, b.total); let rest = use;
+        b.parts = b.parts.map(([c, v], k) => { const x = k === b.parts.length - 1 ? rest : Math.round(use * v / b.total); rest -= x; put(e.date, c, x); return [c, v - x]; }); b.total -= use; pay -= use; if (!b.total) bills.splice(bills.indexOf(b), 1); }
+      put(e.date, 'OTHER', pay);
+    }
+    return out;
+  }
+  // The board dashboard, on the cash basis: one column for each month and one for each year. Months with money in or out show actuals.
+  // Later months show that year's budget. The forecast assumes owners pay what they are billed.
   function monthly(lines, accounts, received, units, o) {
-    const years = Array.from({ length: o.last - o.first + 1 }, (_, i) => o.first + i), n = years.length * 12, base = o.first * 12 + (o.start || 1) - 1, at = d => Number(d.slice(0, 4)) * 12 + Number(d.slice(5, 7)) - 1 - base, now = Math.min(n - 1, at(o.today)), fresh = () => new Array(n).fill(0), net = {}, before = {}, info = new Map(accounts.map(a => [a.code, a]));
-    let start = Infinity;
-    for (const l of lines) { const c = l.account.split(' ')[0], i = at(l.entry_date), v = Number(l.debit_cents) - Number(l.credit_cents); start = Math.min(start, i); if (i < 0) before[c] = (before[c] || 0) + v; else if (i < n) (net[c] = net[c] || fresh())[i] += v; }
-    let cut = -1; for (const l of lines) { const i = at(l.entry_date); if (i <= now && i > cut) cut = i; }
-    const plan = {}; for (const b of o.budgets || []) { const a = accounts.find(x => x.id === b.account_id), y = b.fiscal_year - o.first; if (a && y >= 0 && y < years.length) (plan[y] = plan[y] || {})[a.code] = Number(b.amount_cents); }
-    const ahead = i => i > cut && !!plan[Math.floor(i / 12)], share = (c, i) => { const v = plan[Math.floor(i / 12)][c] || 0, k = i % 12; return Math.round(v * (k + 1) / 12) - Math.round(v * k / 12); };
-    for (const a of accounts) if (a.kind === 'income' || a.kind === 'expense') for (let i = cut + 1; i < n; i++) if (ahead(i)) (net[a.code] = net[a.code] || fresh())[i] = (a.kind === 'income' ? -1 : 1) * share(a.code, i);
-    const add = l => l.reduce((t, r) => t.map((v, i) => v + r[i]), fresh()), flow = (codes, sign) => add(codes.map(c => (net[c] || fresh()).map(v => sign * v))), codes = f => accounts.filter(f).map(a => a.code);
-    const balance = (list, change) => { let run = list.reduce((t, c) => t + (before[c] || 0), 0); const m = flow(list, 1).map((v, i) => { run += ahead(i) ? change(i) : v; return ahead(i) || (i >= start && i <= cut) ? run : null; }); return m; };
-    const fundChange = (fund, sign) => { const own = codes(a => (a.kind === 'income' || a.kind === 'expense') && a.fund === fund); return i => sign * share(TRANSFER, i) - own.reduce((t, c) => t + net[c][i], 0); };
-    const money = m => years.map((_, y) => { const s = m.slice(y * 12, y * 12 + 12); return { months: s.map((v, i) => !v && !ahead(y * 12 + i) && (y * 12 + i > cut || y * 12 + i < start) ? null : v), year: !s.some(Boolean) && !ahead(y * 12 + 11) && (y * 12 > cut || y * 12 + 11 < start) ? null : s.reduce((t, v) => t + v, 0) }; });
+    const years = Array.from({ length: o.last - o.first + 1 }, (_, i) => o.first + i), n = years.length * 12, start0 = o.start || 1, base = o.first * 12 + start0 - 1, at = d => Number(d.slice(0, 4)) * 12 + Number(d.slice(5, 7)) - 1 - base, now = Math.min(n - 1, at(o.today)), fresh = () => new Array(n).fill(0), by = new Map(accounts.map(a => [a.code, a])), codes = f => accounts.filter(f).map(a => a.code);
+    const net = {}, before = {}, moved = {}; let start = Infinity, cut = -1, seen = -1;
+    for (const l of lines) { const c = code(l), i = at(l.entry_date), v = signed(l); start = Math.min(start, i); if (i <= now) { seen = Math.max(seen, i); if (by.get(c)?.is_cash) cut = Math.max(cut, i); } if (i < 0) before[c] = (before[c] || 0) + v; else if (i < n) (net[c] = net[c] || fresh())[i] += v; }
+    for (const e of cashEntries(lines, accounts)) { const i = at(e.date); if (i >= 0 && i < n) (moved[e.code] = moved[e.code] || fresh())[i] += e.cents; }
+    const plan = {}; for (const b of o.budgets || []) { const a = accounts.find(x => x.id === b.account_id), y = b.fiscal_year - o.first; if (a && y >= 0 && y < years.length) (plan[y] = plan[y] || {})[a.code] = b; }
+    const ahead = i => i > cut && !!plan[Math.floor(i / 12)], share = (c, i) => { const b = plan[Math.floor(i / 12)][c]; return b ? portion(Number(b.amount_cents), b.months, i % 12, start0) : 0; };
+    const add = l => l.reduce((t, r) => t.map((v, i) => v + r[i]), fresh()), mix = (m, planned) => m.map((v, i) => ahead(i) ? planned(i) : v), planned = list => i => list.reduce((t, c) => t + share(c, i), 0);
+    const flow = (list, sign) => mix(add(list.map(c => (moved[c] || fresh()).map(v => sign * v))), planned(list)), extra = c => (moved[c] || fresh()).map((v, i) => ahead(i) ? 0 : v);
+    const balance = (list, change) => { let run = list.reduce((t, c) => t + (before[c] || 0), 0); return add(list.map(c => net[c] || fresh())).map((v, i) => { run += ahead(i) ? change(i) : v; return ahead(i) || (i >= start && i <= seen) ? run : null; }); };
+    const fundChange = (fund, sign) => { const own = kind => codes(a => a.kind === kind && a.fund === fund); return i => sign * share(TRANSFER, i) + planned(own('income'))(i) - planned(own('expense'))(i); };
+    const money = m => years.map((_, y) => { const s = m.slice(y * 12, y * 12 + 12); return { months: s.map((v, i) => !v && !ahead(y * 12 + i) && (y * 12 + i > seen || y * 12 + i < start) ? null : v), year: !s.some(Boolean) && !ahead(y * 12 + 11) && (y * 12 > seen || y * 12 + 11 < start) ? null : s.reduce((t, v) => t + v, 0) }; });
     const held = m => years.map((_, y) => { const s = m.slice(y * 12, y * 12 + 12), k = s.filter(v => v !== null); return { months: s, year: k.length ? k[k.length - 1] : null }; });
     const rows = [], head = (label, sub) => rows.push({ label, head: sub ? 'sub' : 'main' }), line = (label, m, bold) => rows.push({ label, bold: !!bold, years: money(m) }), keep = (label, m, bold) => rows.push({ label, bold: !!bold, years: held(m) });
-    const got = (f, planned) => { const m = fresh(); for (const r of received) if (f(r)) { const i = at(r.month); if (i >= 0 && i < n) m[i] += Number(r.amount_cents); } return m.map((v, i) => ahead(i) ? planned(i) : v); }, dues = r => r.kind === 'dues';
-    keep('Operating cash', balance(codes(a => a.kind === 'asset' && a.fund === 'operating' && a.code !== '1200'), fundChange('operating', -1))); keep('Reserve fund', balance(codes(a => a.kind === 'asset' && a.fund === 'reserve'), fundChange('reserve', 1)));
-    head('Income'); const billed = flow(['4000'], -1), ev = flow(['4310'], -1), re = flow(['4300'], -1), other = flow(codes(a => a.kind === 'income' && !['4000', '4310', '4300'].includes(a.code)), -1);
-    line('Assessments billed', billed); if (other.some(Boolean)) line('Interest, fees and other income', other); head('Payments received', 1);
-    const part = (u, i) => Math.round(billed[i] * (o.share ? o.share(u) : 1 / units.length)), rest = i => billed[i] - units.reduce((t, u) => t + part(u, i), 0), others = received.some(r => !r.unit_id);
+    const got = (f, plannedPart) => { const m = fresh(); for (const r of received) if (f(r)) { const i = at(r.month); if (i >= 0 && i < n) m[i] += Number(r.amount_cents); } return mix(m, plannedPart); }, dues = r => r.kind === 'dues', nothing = () => 0;
+    keep('Operating cash', balance(codes(a => a.is_cash && a.fund === 'operating'), fundChange('operating', -1))); keep('Reserve fund', balance(codes(a => a.is_cash && a.fund === 'reserve'), fundChange('reserve', 1)));
+    head('Income'); const billed = mix((net['4000'] || fresh()).map(v => -v), planned(['4000'])), expected = i => ahead(i) ? billed[i] : 0;
+    line('Assessments billed', billed); head('Payments received', 1);
+    const part = (u, i) => Math.round(expected(i) * (o.share ? o.share(u) : 1 / units.length)), rest = i => expected(i) - units.reduce((t, u) => t + part(u, i), 0), others = received.some(r => !r.unit_id);
     // Rounding cents go to the last unit, so the units always add up to the total.
-    units.forEach((u, k) => line('Unit ' + u.label, got(r => dues(r) && r.unit_id === u.id, i => part(u, i) + (!others && k === units.length - 1 ? rest(i) : 0)))); if (others) line('Other units', got(r => dues(r) && !r.unit_id, rest)); line('Total received', got(dues, i => billed[i]), 1); keep('Balance due', balance(['1200'], () => 0), 1);
-    head('Expense reimbursement'); line('EV charger, billed', ev); if (re.some(Boolean)) line('Other reimbursements, billed', re); line('Reimbursements billed', add([ev, re]), 1); line('Reimbursements received', got(r => !dues(r), i => ev[i] + re[i]), 1);
-    head('Expenses'); const out = accounts.filter(a => a.kind === 'expense'), group = (s, title) => { const l = out.filter(a => (a.section || '') === s && (s || (net[a.code] || []).some(Boolean))); if (!l.length) return; if (title) head(title, 1); l.forEach(a => line(a.name, flow([a.code], 1))); };
-    group('general'); group('maintenance', 'Maintenance and repairs'); group('utilities', 'Utilities'); group('capital', 'Capital improvements'); group('', 'Other expenses');
-    const spent = flow(out.map(a => a.code), 1), income = add([billed, ev, re, other]); line('Total expenses', spent, 1); line('Net income or loss', income.map((v, i) => v - spent[i]), 1);
-    const kind = i => ahead(i) ? 'Budget' : i >= start && i <= cut ? 'Actual' : '', kinds = Array.from({ length: n }, (_, i) => kind(i));
+    units.forEach((u, k) => line('Unit ' + u.label, got(r => dues(r) && r.unit_id === u.id, i => part(u, i) + (!others && k === units.length - 1 ? rest(i) : 0)))); if (others) line('Other units', got(r => dues(r) && !r.unit_id, rest));
+    const unnamed = add([extra('DUES'), extra('4000')]).map(v => -v || 0); if (unnamed.some(Boolean)) line('Not assigned to a unit', unnamed);
+    const total = add([got(dues, expected), unnamed]); line('Total received', total, 1); keep('Balance due', balance(['1200'], nothing), 1);
+    const reCodes = ['4310', '4300'], ev = add([got(r => r.kind === 'ev_charging', planned(['4310'])), extra('4310').map(v => -v)]), re = add([got(r => r.kind === 'reimbursement', planned(['4300'])), extra('4300').map(v => -v)]), back = add([ev, re]);
+    head('Expense reimbursement'); line('EV charger', ev); if (re.some(Boolean)) line('Other reimbursements', re); line('Total expense reimbursement', back, 1);
+    const more = codes(a => a.kind === 'income' && a.code !== '4000' && !reCodes.includes(a.code)), other = flow(more, -1).map((v, i) => ahead(i) ? planned(more)(i) : v); if (other.some(Boolean)) line('Interest and other income', other, 1);
+    head('Operating expenses'); const costs = accounts.filter(a => a.kind === 'expense'), paid = c => flow([c], 1), group = (s, title) => { const l = costs.filter(a => (a.section || '') === s && (s || paid(a.code).some(Boolean))); if (!l.length) return; if (title) head(title, 1); l.forEach(a => line(a.name, paid(a.code))); };
+    group('general'); group('maintenance', 'Maintenance and repairs'); group('utilities', 'Utilities'); group('', 'Other expenses');
+    const rest2 = extra('OTHER'); if (rest2.some(Boolean)) line('Other payments, such as prepaid items or loans', rest2);
+    const spent = add([flow(costs.filter(a => a.section !== 'capital').map(a => a.code), 1), rest2]), capex = flow(costs.filter(a => a.section === 'capital').map(a => a.code), 1), operating = add([total, back, other]).map((v, i) => v - spent[i]);
+    line('Total operating expenses', spent, 1); line('Net before CapEx', operating, 1); head('CapEx'); costs.filter(a => a.section === 'capital').forEach(a => line(a.name, paid(a.code))); line('Total CapEx', capex, 1); line('Net income or loss', operating.map((v, i) => v - capex[i]), 1);
+    const kinds = Array.from({ length: n }, (_, i) => ahead(i) ? 'Budget' : i >= start && i <= seen ? 'Actual' : '');
     return { years, rows, now, kinds, yearKinds: years.map((_, y) => { const k = new Set(kinds.slice(y * 12, y * 12 + 12)); return k.has('Budget') ? (k.has('Actual') ? 'Forecast' : 'Budget') : k.has('Actual') ? 'Actual' : ''; }), months: Array.from({ length: n }, (_, i) => { const k = base + i; return [Math.floor(k / 12), k % 12 + 1]; }) };
   }
   // The years a person chose to see: all, back:N (this year and N earlier ones), or FIRST-LAST.
@@ -101,5 +135,5 @@
     if (span) { const l = years.filter(y => y >= Number(span[1]) && y <= Number(span[2])); return l.length ? l : years; }
     return years.filter(y => (withNext || y <= now) && (!back || y >= now - Number(back[1])));
   }
-  root.Logic = { visibleYears, monthly, period, fiscalYear, statements, register, FUNDS, ledger, usual, entryLines, cents, usd, iso, csv, unitsFromCsv, toCsv, status };
+  root.Logic = { portion, cashEntries, visibleYears, monthly, period, fiscalYear, statements, register, FUNDS, ledger, usual, entryLines, cents, usd, iso, csv, unitsFromCsv, toCsv, status };
 })(typeof window !== 'undefined' ? window : globalThis);
