@@ -330,3 +330,10 @@ def test_vendors_are_for_staff_only(w):
     i = w.as_("kate", "insert into public.vendors(association_id,name,website) values (%s,'DWP','https://ladwp.example') returning id", w.a)[0][0]; assert len(w.as_("bea", "select * from public.vendors")) == 1
     for n in ("olga", "tina", "eve"): assert w.as_(n, "select * from public.vendors") == []
     assert w.as_("kate", "select * from public.vendors", aal="aal1") == []; w.fails("bea", "insert into public.vendors(association_id,name) values (%s,'x')", w.a, match="row-level"); assert w.as_("bea", "delete from public.vendors") == 0; w.fails("kate", "update public.vendors set website='javascript:alert(1)' where id=%s", i, match="website")
+
+
+def test_a_changed_fact_loses_its_public_record_mark(w):
+    u = w.root("select id from public.units where association_id=%s order by label limit 1", w.a)[0][0]; w.root("update public.units set bedrooms=2, source='public', source_note='County' where id=%s", u)
+    w.as_("kate", "update public.units set address='New' where id=%s", u); assert w.root("select source from public.units where id=%s", u) == [("public",)]
+    w.as_("kate", "update public.units set bedrooms=3 where id=%s", u); assert w.root("select source, source_note from public.units where id=%s", u) == [(None, "")]
+    w.root("update public.associations set building_source='public' where id=%s", w.a); w.as_("kate", "update public.associations set year_built=1979 where id=%s", w.a); assert w.root("select building_source from public.associations where id=%s", w.a) == [(None,)]; w.fails("kate", "update public.associations set building_source='public' where id=%s", w.a, match="denied")
