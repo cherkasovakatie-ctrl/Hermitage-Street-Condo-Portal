@@ -14,6 +14,10 @@ def claims(h):
     except Exception: return {}
 def user(u, email): return {"id": u, "aud": "authenticated", "role": "authenticated", "email": email, "factors": FACTORS.get(u, []), "app_metadata": {}, "user_metadata": {}, "created_at": "2026-01-01T00:00:00Z"}
 def session(u, email, aal): return {"access_token": token(u, email, aal), "token_type": "bearer", "expires_in": 3600, "expires_at": int(time.time()) + 3600, "refresh_token": "r", "user": user(u, email)}
+def plain(raw, kind):
+    """The file inside a multipart upload."""
+    if "boundary=" not in kind: return raw
+    mark = b"--" + kind.split("boundary=")[1].strip('"').encode(); return next((x.split(b"\r\n\r\n", 1)[1].rsplit(b"\r\n", 1)[0] for x in raw.split(mark) if b"filename=" in x.split(b"\r\n\r\n", 1)[0]), raw)
 class H(SimpleHTTPRequestHandler):
     def __init__(self, *a): super().__init__(*a, directory=APP)
     def log_message(self, *a): pass
@@ -51,8 +55,12 @@ class H(SimpleHTTPRequestHandler):
                 if p.startswith("sign/"):
                     f = p[15:]; return self.out({"signedURL": f"/object/file/{f}?token=t"}) if self.sql(c, "select 1 from storage.objects where name=%s", f) else self.out({"statusCode": "404", "error": "not_found", "message": "Object not found"}, 400)
                 if p.startswith("file/"): self.send_response(200); self.end_headers(); return self.wfile.write(FILES[p[5:]])
+                if m == "GET" and p.startswith("documents/"):
+                    f = p[10:]
+                    if not self.sql(c, "select 1 from storage.objects where name=%s", f): return self.out({"statusCode": "404", "error": "not_found", "message": "Object not found"}, 400)
+                    self.send_response(200); self.send_header("Content-Type", "application/pdf" if f.endswith(".pdf") else "image/png"); self.send_header("Content-Length", str(len(FILES[f]))); self.end_headers(); return self.wfile.write(FILES[f])
                 if m == "DELETE": [self.sql(c, "delete from storage.objects where name=%s", f) for f in json.loads(raw)["prefixes"]]; return self.out([])
-                self.sql(c, "insert into storage.objects(bucket_id,name) values ('documents',%s)", p[10:]); FILES[p[10:]] = raw; return self.out({"Key": p, "Id": str(uuid.uuid4())})
+                self.sql(c, "insert into storage.objects(bucket_id,name) values ('documents',%s)", p[10:]); FILES[p[10:]] = plain(raw, self.headers.get("Content-Type") or ""); return self.out({"Key": p, "Id": str(uuid.uuid4())})
             except psycopg.Error as e: return self.out({"statusCode": "403", "error": "Unauthorized", "message": str(e)}, 400)
         if m == "GET": return super().do_GET()
         self.out({}, 404)

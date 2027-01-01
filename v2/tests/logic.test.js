@@ -84,3 +84,11 @@ test('the bank register works back from the statement balance and finds gaps', (
   assert.deepEqual([b.opening, b.closing, b.rows.map(x => x.balance), b.gaps], [800, 1100, [1000, 1100], []]); assert.equal(L.bankBook([l('2026-02-10', 200)], [], { from: '2026-02-01', to: '2026-02-28' }).closing, null);
   assert.deepEqual(L.bankBook([l('2026-02-10', 200)], [{ balance_cents: 100, balance_on: '2026-01-31' }, { balance_cents: 900, balance_on: '2026-02-28' }], { from: '2026-02-01', to: '2026-02-28' }).gaps, [['2026-01-31', '2026-02-28']]);
 });
+
+test('a document gives its cost, dates, maker and warranty', () => {
+  const L = globalThis.Logic, w = L.readFacts(['Fast Home Services', '100 Main St', 'BILL TO', 'Pat Owner', 'ESTIMATE  ESTIMATE DATE', '524962571  May 18, 2026', 'LA_URG  Bradford White Water Heater w/ Standard Installation:  1.00  $1,909.00  $1,909.00', '• Model: URG140T6N', '• Warranty: 6-years Tank / 6-years Parts / 1-year Labor', 'POTENTIAL SAVINGS  $205.90', 'SUB-TOTAL  $4,271.10', 'TAX  $149.49', 'TOTAL  $4,420.59', 'EST. FINANCING  $58.39']);
+  assert.deepEqual([w.total, w.estimate, w.date, w.brand, w.company, w.model, w.warranty], [442059, true, '2026-05-18', 'Bradford White', 'Fast Home Services', 'URG140T6N', '2032-05-18']);
+  const h = L.readFacts(['12/26/26, 11:45 AM  Gmail - Your Lennox Product Registration : 5656458', 'Your Lennox Product Registration : 5656458', 'Mon, Jan 10, 2022 at 3:58 AM', 'Serial Number  Product Type  Brand  Model  Warranty Expiration', '1621J23869  PACKAGED AC  LENNOX  LRP14GX30-054EP-2  12/28/2031']); assert.deepEqual([h.total, h.date, h.brand, h.model, h.serial, h.warranty], [null, null, 'Lennox', 'LRP14GX30-054EP-2', '1621J23869', '2031-12-28']);
+  const i = L.readFacts(['CERTIFICATE OF INSURANCE', 'Issued 1/15/2026', 'Policy period', '02/06/2026  02/06/2027', 'Each occurrence $1,000,000']); assert.deepEqual([i.start, i.end], ['2026-02-06', '2027-02-06']); const r = L.readFacts(['THE HOME DEPOT', '06/03/26 10:22', 'LED BULB 9.97', 'SUBTOTAL 9.97', 'SALES TAX 0.95', 'TOTAL $10.92', 'VISA']); assert.deepEqual([r.total, r.company], [1092, 'THE HOME DEPOT']);
+  assert.deepEqual(L.readFacts(['Hello']).total, null); assert.equal(L.later('2024-02-29', 1), '2025-02-28'); assert.equal(L.usualLife('New water heater'), 10); assert.equal(L.usualLife('Art'), null);
+});
