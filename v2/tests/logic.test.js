@@ -47,3 +47,6 @@ test('unpaid assessments by age, as they stood on the date',()=>{const i=(id,due
 a.deepEqual(L.aging(inv,p,x,'2026-03-31'),{u:[100,0,60,0,160]});a.deepEqual(L.aging(inv,p,x,'2026-04-02'),{u:[100,100,0,0,200]})});
 test('who completes a review',()=>a.deepEqual([L.reviewed(['a','b'],['a'],5),L.reviewed(['b','c'],['a'],5),L.reviewed(['a'],['a'],5),L.reviewed(['b','c','d','e','f'],[],5),L.reviewed(['a'],[],null)],[true,false,false,true,false]));
 test('move-in dates in an import',()=>{const r=L.unitsFromCsv('Unit,Owner,Move-in\n1,A,7/1/2014\n2,B,2020-02-03\n3,C,\n4,D,2/30/2020');a.deepEqual(r.units.map(u=>u.movedIn),['2014-07-01','2020-02-03','',null]);a.equal(r.errors.length,1)});
+
+test('the overview adds each expense section and keeps its accounts',()=>{const r=(label,m)=>({label,years:[{months:m,year:m.reduce((t,v)=>t+(v||0),0)}]}),o=L.overview([r('Operating cash',[5,6]),{label:'Operating expenses',head:'main'},r('Insurance',[1,null]),r('Trash',[2,3]),{label:'Utilities',head:'sub'},r('Gas',[0,0]),r('Total operating expenses',[3,3]),r('Net income or loss',[1,1])]);
+a.deepEqual(o.map(x=>x.label),['Operating cash','General expenses','Total operating expenses','Net income or loss']);a.deepEqual(o[1].years,[{months:[3,3],year:6}]);a.deepEqual(o[1].lines.map(x=>x.label),['Insurance','Trash'])});

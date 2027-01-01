@@ -133,6 +133,14 @@
     const kinds = Array.from({ length: n }, (_, i) => ahead(i) ? 'Budget' : i >= start && i <= seen ? 'Actual' : '');
     return { years, rows, now, kinds, gaps, yearKinds: years.map((_, y) => { const k = new Set(kinds.slice(y * 12, y * 12 + 12)); return k.has('Budget') ? (k.has('Actual') ? 'Forecast' : 'Budget') : k.has('Actual') ? 'Actual' : ''; }), months: Array.from({ length: n }, (_, i) => { const k = base + i; return [Math.floor(k / 12), k % 12 + 1]; }) };
   }
+  // The dashboard lines in short: each expense section is one line, which can be opened to its accounts.
+  function overview(rows) {
+    const find = l => rows.find(r => !r.head && r.label === l), plus = (a, b) => a === null ? b : b === null ? a : a + b, short = (l, label, bold) => { const r = find(l); return r ? [{ label, bold: !!bold, years: r.years }] : []; }, used = r => r.years.some(y => y.year);
+    const from = rows.findIndex(r => r.head && r.label === 'Operating expenses'), groups = []; for (const r of rows.slice(from + 1)) { if (r.label === 'Total operating expenses') break; if (r.head) groups.push({ label: r.label, lines: [] }); else (groups.length ? groups : (groups.push({ label: 'General expenses', lines: [] }), groups)).at(-1).lines.push(r); }
+    const sum = l => l[0].years.map((_, y) => ({ months: l[0].years[y].months.map((_, k) => l.reduce((t, r) => plus(t, r.years[y].months[k]), null)), year: l.reduce((t, r) => plus(t, r.years[y].year), null) }));
+    return [...short('Operating cash', 'Operating cash'), ...short('Reserve fund', 'Reserve fund'), ...short('Balance due', 'Owed by owners'), ...short('Total received', 'Monthly dues received'), ...short('Total expense reimbursement', 'Reimbursements'), ...short('Interest and other income', 'Interest and other'),
+      ...groups.filter(g => g.lines.some(used)).map(g => ({ label: g.label, bold: false, lines: g.lines.filter(used).map(r => ({ label: r.label, years: r.years })), years: sum(g.lines) })), ...short('Total operating expenses', 'Total operating expenses', 1), ...short('Net before CapEx', 'Net before CapEx', 1), ...short('Total CapEx', 'CapEx'), ...short('Special assessments received', 'Special assessments'), ...short('Net income or loss', 'Net income or loss', 1)];
+  }
   // The years a person chose to see: all, back:N (this year and N earlier ones), or FIRST-LAST.
   function visibleYears(years, choice, withNext, now) {
     const back = /^back:(\d+)$/.exec(choice), span = /^(\d{4})-(\d{4})$/.exec(choice);
@@ -156,5 +164,5 @@
   function phoneMask(s) { s = String(s ?? '').trim(); if (s[0] === '+') return '+' + s.replace(/\D/g, '').slice(0, 15); const d = usDigits(s).slice(0, 10); return d.length < 4 ? (d ? '(' + d : '') : `(${d.slice(0, 3)}) ${d.slice(3, 6)}${d.length > 6 ? '-' + d.slice(6) : ''}`; }
   // Returns the number to store, '' for an empty box, or null when the number is incomplete.
   function phoneValue(s) { s = String(s ?? '').trim(); if (!s) return ''; if (s[0] === '+') { const v = '+' + s.replace(/\D/g, ''); if (/^\+1[2-9]\d{2}[2-9]\d{6}$/.test(v)) return v.slice(2); return /^\+(?!1)[1-9]\d{7,14}$/.test(v) ? v : null; } const d = usDigits(s); return /^[2-9]\d{2}[2-9]\d{6}$/.test(d) ? d : null; }
-  root.Logic = { book, aging, reviewed, monthEnd, phoneMask, phoneValue, portion, cashEntries, visibleYears, monthly, period, fiscalYear, statements, register, FUNDS, ledger, usual, entryLines, cents, usd, iso, csv, unitsFromCsv, toCsv, status };
+  root.Logic = { overview, book, aging, reviewed, monthEnd, phoneMask, phoneValue, portion, cashEntries, visibleYears, monthly, period, fiscalYear, statements, register, FUNDS, ledger, usual, entryLines, cents, usd, iso, csv, unitsFromCsv, toCsv, status };
 })(typeof window !== 'undefined' ? window : globalThis);
