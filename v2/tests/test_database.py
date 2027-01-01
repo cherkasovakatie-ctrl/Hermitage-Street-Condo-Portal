@@ -350,7 +350,7 @@ def test_unit_owners_choose_who_sees_a_renovation(w):
     assert files("olga") == (1, 1) and all(files(n) == (0, 0) for n in ("omar", "kate", "bea", "tina", "eve")); w.fails("olga", put, f"{w.a}/free/r.pdf", match="row-level")
     w.as_("olga", save, p, u1, d(share="owners")); assert see("omar") == [("Water heater", None, 1)] and see("kate") == [("Water heater", None, 1)] and see("tina") == [] and files("omar") == (0, 0)
     w.as_("olga", save, p, u1, d(share="board", share_cost=True)); assert see("omar") == [] and see("kate") == [("Water heater", 200000, 2)] and files("kate") == (1, 1); assert w.as_("kate", "delete from public.documents where unit_project_id=%s", p) == 0
-    w.fails("kate", save, None, u2, d(), match="keep a renovation private"); q = w.as_("kate", save, None, u2, d(share="board"))[0][0]; assert w.as_("kate", "select access from public.unit_renovations(%s) where id=%s", w.a, q) == [(3,)]; w.as_("omar", save, q, u2, d(share="unit")); assert w.as_("kate", "select 1 from public.unit_renovations(%s) where id=%s", w.a, q) == []
+    h = w.as_("kate", save, None, u2, d(lifespan_years=10))[0][0]; assert w.as_("kate", "select 1 from public.unit_renovations(%s) where id=%s", w.a, h) == [] and w.as_("omar", "select lifespan_years, access from public.unit_renovations(%s) where id=%s", w.a, h) == [(10, 3)]; w.fails("kate", save, h, u2, d(), match="Not allowed"); q = w.as_("kate", save, None, u2, d(share="board"))[0][0]; assert w.as_("kate", "select access from public.unit_renovations(%s) where id=%s", w.a, q) == [(3,)]; w.as_("omar", save, q, u2, d(share="unit")); assert w.as_("kate", "select 1 from public.unit_renovations(%s) where id=%s", w.a, q) == []
     w.as_("olga", "select public.delete_unit_renovation(%s)", p); assert w.root("select count(*) from public.documents where unit_project_id=%s", p)[0][0] == 0
 
 
@@ -360,3 +360,19 @@ def test_request_files_open_for_the_unit_and_staff_only(w):
     for n in ("olga", "kate"): w.as_(n, put, path(n)); w.as_(n, row, w.a, u, r, path(n))
     see = lambda n: len(w.as_(n, "select 1 from public.documents where request_id=%s", r)); assert [see(n) for n in ("olga", "kate", "bea", "omar", "tina", "eve")] == [2, 2, 2, 0, 0, 0]; assert len(w.as_("omar", "select 1 from storage.objects where name like %s", f"{w.a}/requests/%")) == 0
     gone = lambda n, x: (w.as_(n, "delete from storage.objects where name=%s", path(x)), w.as_(n, "delete from public.documents where storage_path=%s", path(x))); assert gone("olga", "kate") == (0, 0) and gone("bea", "olga") == (0, 0); assert gone("olga", "olga") == (1, 1) and gone("kate", "kate") == (1, 1)
+
+
+def test_email_inbox_takes_only_what_the_key_allows(w):
+    u = w.root("select id from public.units where association_id=%s and label='1'", w.a)[0][0]; w.root("update public.people set email='olga@example.test' where user_id=%s", w.users["olga"]); w.root("update public.people set email='tina@example.test' where user_id=%s", w.users["tina"])
+    for n in ("bea", "olga", "eve"): w.fails(n, "select public.create_inbox_key(%s)", w.a, match="Not allowed")
+    k = w.as_("kate", "select public.create_inbox_key(%s)", w.a)[0][0]; assert len(k) == 64 and not any(k in str(x) for x in w.root("select * from app.inbox_keys")); w.fails("kate", "select * from app.inbox_keys", match="permission denied")
+    get = lambda n, key=k, **x: w.as_(None, "select public.receive_email(%s,%s)", key, json.dumps({"category": "request", "message_id": n, "received_at": "2026-12-31T10:00:00Z", "from": "Olga@Example.test", "subject": "Water leak", "body": "Under the sink", "verified": True, "files": 1, **x}))[0][0]
+    w.c.execute("savepoint k"); import psycopg as pg
+    with pytest.raises(pg.Error, match="Not allowed"): get("x", key="wrong")
+    w.c.execute("rollback to savepoint k"); r = get("m1"); assert r["urgent"] and r["known"] and r["unit"] == "1" and "kate@example.test" in r["board"] and r["owners"] == []; assert get("m1") == {"duplicate": True}
+    q = w.root("select q.title, q.urgent, q.unit_id, q.submitted_by::text from public.maintenance_requests q join public.inbox_items i on i.request_id=q.id where i.id=%s", r["item"])[0]; assert q == ("Water leak", True, u, w.users["olga"])
+    put = "insert into storage.objects(bucket_id,name) values ('documents',%s)"; path = f"{w.a}/inbox/{r['item']}/z/p.jpg"; w.fails(None, put, f"{w.a}/free/p.jpg", match="row-level"); w.as_(None, put, path); w.fails(None, put, path + "2", match="row-level"); w.fails(None, "select public.receive_email_file('wrong',%s,'p.jpg',%s)", r["item"], path, match="Not allowed")
+    w.as_(None, "select public.receive_email_file(%s,%s,'p.jpg',%s)", k, r["item"], path); see = lambda n: len(w.as_(n, "select 1 from public.documents where storage_path=%s", path)); assert [see(n) for n in ("olga", "kate", "omar", "tina", "eve")] == [1, 1, 0, 0, 0]; assert w.as_("omar", "select * from public.inbox_items") == [] and w.as_("olga", "select * from public.inbox_items") == []
+    t = get("m2", **{"from": "tina@example.test", "body": "Door sticks", "subject": "Door"}); assert not t["urgent"] and t["board"] == [] and t["owners"] == ["olga@example.test"]
+    for x in (get("m3", verified=False), get("m4", **{"from": "stranger@else.test"})): assert x["unit"] in (None, "1") and w.root("select status from public.inbox_items where id=%s", x["item"]) == [("new",)]
+    w.fails("bea", "select public.inbox_to_request(%s,%s,'x')", x["item"], u, match="Not allowed"); w.as_("kate", "select public.inbox_to_request(%s,%s,'x')", x["item"], u); w.fails("kate", "select public.inbox_to_request(%s,%s,'x')", x["item"], u, match="already filed"); w.fails(None, "select * from public.inbox_items", match="permission denied")

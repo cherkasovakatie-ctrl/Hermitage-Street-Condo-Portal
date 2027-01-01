@@ -19,7 +19,7 @@ class H(SimpleHTTPRequestHandler):
     def log_message(self, *a): pass
     def out(self, d, s=200): r = json.dumps(d).encode(); self.send_response(s); self.send_header("Content-Type", "application/json"); self.send_header("Content-Length", str(len(r))); self.end_headers(); self.wfile.write(r)
     def sql(self, c, q, *a):
-        with psycopg.connect(DSN) as x: x.execute("select set_config('request.jwt.claims',%s,true)", (json.dumps(c),)); x.execute("set local role authenticated"); r = x.execute(q, a); return r.fetchall() if r.description else r.rowcount
+        with psycopg.connect(DSN) as x: x.execute("select set_config('request.jwt.claims',%s,true)", (json.dumps(c),)); x.execute("set local role " + ("authenticated" if c.get("sub") else "anon")); r = x.execute(q, a); return r.fetchall() if r.description else r.rowcount
     def go(self):
         p, n = urlparse(self.path).path, int(self.headers.get("Content-Length") or 0); raw = self.rfile.read(n); m = self.command
         if p == "/config.js": r = b"window.PORTAL={url:location.origin,key:'sb_publishable_test',pageRows:5};"; self.send_response(200); self.send_header("Content-Type", "text/javascript"); self.end_headers(); return self.wfile.write(r)
