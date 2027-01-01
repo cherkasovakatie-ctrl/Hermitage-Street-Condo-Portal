@@ -352,3 +352,11 @@ def test_unit_owners_choose_who_sees_a_renovation(w):
     w.as_("olga", save, p, u1, d(share="board", share_cost=True)); assert see("omar") == [] and see("kate") == [("Water heater", 200000, 2)] and files("kate") == (1, 1); assert w.as_("kate", "delete from public.documents where unit_project_id=%s", p) == 0
     w.fails("kate", save, None, u2, d(), match="keep a renovation private"); q = w.as_("kate", save, None, u2, d(share="board"))[0][0]; assert w.as_("kate", "select access from public.unit_renovations(%s) where id=%s", w.a, q) == [(3,)]; w.as_("omar", save, q, u2, d(share="unit")); assert w.as_("kate", "select 1 from public.unit_renovations(%s) where id=%s", w.a, q) == []
     w.as_("olga", "select public.delete_unit_renovation(%s)", p); assert w.root("select count(*) from public.documents where unit_project_id=%s", p)[0][0] == 0
+
+
+def test_request_files_open_for_the_unit_and_staff_only(w):
+    u = w.root("select id from public.units where association_id=%s and label='1'", w.a)[0][0]; r = w.as_("olga", "insert into public.maintenance_requests(association_id,unit_id,title) values (%s,%s,'Glass') returning id", w.a, u)[0][0]; put = "insert into storage.objects(bucket_id,name) values ('documents',%s)"; row = "insert into public.documents(association_id,folder,title,access,unit_id,request_id,storage_path) values (%s,'unit_file','Photo','unit',%s,%s,%s)"; path = lambda n: f"{w.a}/requests/{r}/{n}/p.jpg"
+    for n in ("omar", "tina", "eve", "bea"): w.fails(n, put, path(n), match="row-level"); w.fails(n, row, w.a, u, r, path(n), match="row-level")
+    for n in ("olga", "kate"): w.as_(n, put, path(n)); w.as_(n, row, w.a, u, r, path(n))
+    see = lambda n: len(w.as_(n, "select 1 from public.documents where request_id=%s", r)); assert [see(n) for n in ("olga", "kate", "bea", "omar", "tina", "eve")] == [2, 2, 2, 0, 0, 0]; assert len(w.as_("omar", "select 1 from storage.objects where name like %s", f"{w.a}/requests/%")) == 0
+    gone = lambda n, x: (w.as_(n, "delete from storage.objects where name=%s", path(x)), w.as_(n, "delete from public.documents where storage_path=%s", path(x))); assert gone("olga", "kate") == (0, 0) and gone("bea", "olga") == (0, 0); assert gone("olga", "olga") == (1, 1) and gone("kate", "kate") == (1, 1)
