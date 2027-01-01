@@ -337,3 +337,18 @@ def test_a_changed_fact_loses_its_public_record_mark(w):
     w.as_("kate", "update public.units set address='New' where id=%s", u); assert w.root("select source from public.units where id=%s", u) == [("public",)]
     w.as_("kate", "update public.units set bedrooms=3 where id=%s", u); assert w.root("select source, source_note from public.units where id=%s", u) == [(None, "")]
     w.root("update public.associations set building_source='public' where id=%s", w.a); w.as_("kate", "update public.associations set year_built=1979 where id=%s", w.a); assert w.root("select building_source from public.associations where id=%s", w.a) == [(None,)]; w.fails("kate", "update public.associations set building_source='public' where id=%s", w.a, match="denied")
+
+
+def test_unit_owners_choose_who_sees_a_renovation(w):
+    u1, u2 = [w.root("select id from public.units where association_id=%s and label=%s", w.a, n)[0][0] for n in ("1", "2")]; d = lambda **k: json.dumps({"title": "Water heater", "cost_cents": 200000, "share": "unit", **k}); save = "select public.save_unit_renovation(%s,%s,%s)"; see = lambda n: w.as_(n, "select title, cost_cents, access from public.unit_renovations(%s)", w.a)
+    p = w.as_("olga", save, None, u1, d())[0][0]; assert see("olga") == [("Water heater", 200000, 3)]; assert all(see(n) == [] for n in ("omar", "kate", "bea", "tina", "eve"))
+    for n in ("omar", "tina", "eve", "bea"): w.fails(n, save, None, u1, d(), match="Not allowed"); w.fails(n, save, p, u1, d(), match="Not allowed"); w.fails(n, "select public.delete_unit_renovation(%s)", p, match="Not allowed")
+    w.fails("kate", save, p, u1, d(share="board"), match="Not allowed"); w.fails("olga", "select * from public.unit_projects", match="permission denied")
+    path = f"{w.a}/renovations/{p}/x/r.pdf"; put = "insert into storage.objects(bucket_id,name) values ('documents',%s)"; row = "insert into public.documents(association_id,folder,title,access,unit_id,unit_project_id,storage_path) values (%s,'unit_file','Receipt','unit',%s,%s,%s)"
+    for n in ("omar", "kate", "eve"): w.fails(n, put, path, match="row-level"); w.fails(n, row, w.a, u1, p, path, match="row-level")
+    w.as_("olga", put, path); w.as_("olga", row, w.a, u1, p, path); files = lambda n: (len(w.as_(n, "select 1 from public.documents where unit_project_id=%s", p)), len(w.as_(n, "select 1 from storage.objects where name=%s", path)))
+    assert files("olga") == (1, 1) and all(files(n) == (0, 0) for n in ("omar", "kate", "bea", "tina", "eve")); w.fails("olga", put, f"{w.a}/free/r.pdf", match="row-level")
+    w.as_("olga", save, p, u1, d(share="owners")); assert see("omar") == [("Water heater", None, 1)] and see("kate") == [("Water heater", None, 1)] and see("tina") == [] and files("omar") == (0, 0)
+    w.as_("olga", save, p, u1, d(share="board", share_cost=True)); assert see("omar") == [] and see("kate") == [("Water heater", 200000, 2)] and files("kate") == (1, 1); assert w.as_("kate", "delete from public.documents where unit_project_id=%s", p) == 0
+    w.fails("kate", save, None, u2, d(), match="keep a renovation private"); q = w.as_("kate", save, None, u2, d(share="board"))[0][0]; assert w.as_("kate", "select access from public.unit_renovations(%s) where id=%s", w.a, q) == [(3,)]; w.as_("omar", save, q, u2, d(share="unit")); assert w.as_("kate", "select 1 from public.unit_renovations(%s) where id=%s", w.a, q) == []
+    w.as_("olga", "select public.delete_unit_renovation(%s)", p); assert w.root("select count(*) from public.documents where unit_project_id=%s", p)[0][0] == 0
