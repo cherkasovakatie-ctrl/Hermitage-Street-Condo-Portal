@@ -15,16 +15,18 @@ function setup() {
 }
 
 function checkInbox() {
-  const lock = LockService.getScriptLock(); if (!lock.tryLock(1000)) return;
+  const lock = LockService.getScriptLock(); if (!lock.tryLock(1000)) return console.log('Another check is still running.');
   try {
     const store = PropertiesService.getScriptProperties(), done = JSON.parse(store.getProperty('DONE') || '[]'), me = Session.getEffectiveUser().getEmail().toLowerCase(), [name, domain] = me.split('@');
+    console.log(`Checking ${me || 'an unknown account'}`); if (!domain) throw new Error('Google did not say which Gmail account this is.');
     for (const tag in KINDS) {
-      const address = `${name}+${tag}@${domain}`;
+      let sent = 0; const address = `${name}+${tag}@${domain}`;
       for (const thread of GmailApp.search(`to:${address} newer_than:2d`, 0, 50)) for (const message of thread.getMessages()) {
         const id = message.getId(); if (done.includes(id) || !(message.getTo() + ',' + message.getCc()).toLowerCase().includes(address)) continue;
-        try { deliver(message, KINDS[tag], me); } catch (e) { console.error(`${id}: ${e.message}`); continue; }
+        try { deliver(message, KINDS[tag], me); sent++; } catch (e) { console.error(`${id}: ${e.message}`); continue; }
         done.push(id); store.setProperty('DONE', JSON.stringify(done.slice(-300)));
       }
+      const spam = GmailApp.search(`in:spam to:${address} newer_than:7d`, 0, 20).length; console.log(`${address}: ${sent} new sent to the portal${spam ? `, ${spam} in Spam. Mark them as not spam so the portal gets them` : ''}.`);
     }
   } finally { lock.releaseLock(); }
 }
