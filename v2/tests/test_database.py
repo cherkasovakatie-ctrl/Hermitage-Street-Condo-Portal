@@ -271,3 +271,7 @@ def test_vehicles_follow_the_people_an_owner_can_see(w):
     q = "insert into public.vehicles(association_id,unit_id,person_id,model,is_ev) values (%s,%s,%s,%s,true)"; w.as_("kate", q, w.a, w.u["1"], w.p["tina"], "Tenant car"); w.as_("kate", q, w.a, w.u["1"], w.p["olga"], "Owner car"); w.fails("bea", q, w.a, w.u["1"], w.p["tina"], "x", match="row-level security")
     n = lambda u, l="aal1": len(w.as_(u, "select * from public.vehicles", aal=l)); assert (n("olga"), n("omar"), n("tina"), n("bea", "aal2"), n("eve", "aal2")) == (2, 0, 0, 2, 0)
     w.root("alter table public.unit_people disable trigger user"); w.root("update public.unit_people set ends_on='2026-01-31' where unit_id=%s", w.u["1"]); w.root("insert into public.unit_people values (%s,%s,%s,'owner','2026-02-01',null)", w.a, w.u["1"], w.p["omar"]); assert (n("olga"), n("omar"), n("bea", "aal2")) == (0, 0, 2)
+def test_invoice_deliveries(w):
+    i = charge(w, "1", 50000); q = "insert into public.invoice_deliveries(association_id,invoice_id,recipients) values (%s,%s,'a@b.co')"; w.as_("kate", q, w.a, i)
+    for n, l in (("bea", "aal2"), ("olga", "aal1"), ("eve", "aal2")): w.fails(n, q, w.a, i, aal=l, match="row-level security")
+    w.fails("eve", q, w.b, i, match="row-level security"); assert len(w.as_("bea", "select * from public.invoice_deliveries")) == 1 and w.as_("olga", "select * from public.invoice_deliveries", aal="aal1") == []; w.fails("kate", "delete from public.invoice_deliveries", match="permission denied")
