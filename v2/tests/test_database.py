@@ -275,3 +275,5 @@ def test_invoice_deliveries(w):
     i = charge(w, "1", 50000); q = "insert into public.invoice_deliveries(association_id,invoice_id,recipients) values (%s,%s,'a@b.co')"; w.as_("kate", q, w.a, i)
     for n, l in (("bea", "aal2"), ("olga", "aal1"), ("eve", "aal2")): w.fails(n, q, w.a, i, aal=l, match="row-level security")
     w.fails("eve", q, w.b, i, match="row-level security"); assert len(w.as_("bea", "select * from public.invoice_deliveries")) == 1 and w.as_("olga", "select * from public.invoice_deliveries", aal="aal1") == []; w.fails("kate", "delete from public.invoice_deliveries", match="permission denied")
+def test_only_owners_can_live_elsewhere(w):
+    q = "update public.unit_people set lives_here=false where unit_id=%s and relation=%s"; assert w.as_("kate", q, w.u["1"], "owner") == 1; w.fails("kate", q, w.u["1"], "tenant", match="only_owners_live_elsewhere"); assert w.as_("bea", q, w.u["1"], "owner") == 0; w.fails("kate", "update public.units set bedrooms=99 where id=%s", w.u["1"], match="bedrooms")
