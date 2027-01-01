@@ -1,4 +1,4 @@
-const test=require('node:test'),a=require('node:assert/strict');require('../../portal/logic.js');const L=Logic;
+const test=require('node:test'),a=require('node:assert/strict');require('../../portal/logic.js');const L=Logic;const assert=a;
 test('money is read in whole cents',()=>{a.deepEqual(['400','$1,234.5','0.07','19.99','','-5','4o0','1.234'].map(L.cents),[40000,123450,7,1999,null,null,null,null])});
 test('csv keeps quoted commas and line breaks',()=>a.deepEqual(L.csv('\ufeffa,"b, ""c""\nd"\r\n1,2\n\n'),[['a','b, "c"\nd'],['1','2']]));
 test('unit import reports problems',()=>{a.match(L.unitsFromCsv('Name\nx').errors[0],/column named Unit/);a.equal(L.unitsFromCsv('Unit,Owner,Email\n1,,x@y.z\n1,A,bad\n,,').errors.length,3);a.equal(L.unitsFromCsv('Unit\n1\n2').units.length,2)});
@@ -50,3 +50,37 @@ test('move-in dates in an import',()=>{const r=L.unitsFromCsv('Unit,Owner,Move-i
 
 test('the overview adds each expense section and keeps its accounts',()=>{const r=(label,m)=>({label,years:[{months:m,year:m.reduce((t,v)=>t+(v||0),0)}]}),o=L.overview([r('Operating cash',[5,6]),{label:'Operating expenses',head:'main'},r('Insurance',[1,null]),r('Trash',[2,3]),{label:'Utilities',head:'sub'},r('Gas',[0,0]),r('Total operating expenses',[3,3]),r('Net income or loss',[1,1])]);
 a.deepEqual(o.map(x=>x.label),['Operating cash','General expenses','Total operating expenses','Net income or loss']);a.deepEqual(o[1].years,[{months:[3,3],year:6}]);a.deepEqual(o[1].lines.map(x=>x.label),['Insurance','Trash'])});
+
+test('a ledger file becomes balanced entries', () => {
+  const L = globalThis.Logic, own = L.csv('Date,Entry,Reference,Account,Debit,Credit,Backup files\n2026-01-05,Gardener,Check 101,6010 Landscaping,400,0,1\n2026-01-05,Gardener,Check 101,1000 Operating cash,0,400,1');
+  assert.deepEqual(L.ledgerFromRows(own).entries, [{ on: '2026-01-05', ref: 'Check 101', what: 'Gardener', lines: [{ account: '6010 Landscaping', debit: 40000, credit: 0 }, { account: '1000 Operating cash', debit: 0, credit: 40000 }] }]);
+  const journal = L.ledgerFromRows(L.csv('HOA\nJournal\n,Date,Transaction Type,Num,Name,Memo/Description,Account,Debit,Credit\n,01/05/2026,Check,7,DWP,Power 1234567890123,Utilities,"1,250.50",\n,,,,,,Checking,,"1,250.50"\n,,,,,,,"$1,250.50","$1,250.50"\n,1/6/2026,Check,8,DWP,Water,Utilities,10,\n,,,,,,Checking,,10\nTOTAL,,,,,,,1260.50,1260.50'));
+  assert.deepEqual(journal.errors, []); assert.equal(journal.entries.length, 2); assert.equal(journal.entries[0].what, 'DWP: Power …0123'); assert.equal(journal.entries[0].lines[1].credit, 125050);
+  const byAccount = L.ledgerFromRows(L.csv('General Ledger\nDate,Num,Memo,Debit,Credit\nChecking\nBeginning Balance,,,500,\n1/5/2026,7,Power,,20\nTotal for Checking,,,,20\nUtilities\n1/5/2026,7,Electric bill,20,\nTotal for Utilities,,,20,'));
+  assert.deepEqual(byAccount.errors, []); assert.equal(byAccount.skipped, 1); assert.deepEqual(byAccount.entries[0].lines.map(l => l.account), ['Checking', 'Utilities']);
+  assert.match(L.ledgerFromRows(L.csv('Date,Account,Debit,Credit\n1/5/2026,Cash,5,\n1/5/2026,Dues,,4')).errors[0], /not equal on 1 day: 2026-01-05 \(\$1\.00\)/);
+  assert.match(L.ledgerFromRows(L.csv('a,b\n1,2')).errors[0], /needs columns/); assert.match(L.ledgerFromRows(L.csv('Date,Account,Debit,Credit\n13/45/2026,Cash,5,')).errors[0], /does not look right/);
+});
+test('bank files from different banks give the same transactions', () => {
+  const L = globalThis.Logic, want = [{ on: '2026-12-01', what: 'LADWP WEB PAY', amount: -12050 }, { on: '2026-12-03', what: 'DEPOSIT', amount: 50000 }];
+  for (const f of ['Details,Posting Date,Description,Amount,Type,Balance,Check or Slip #\nDEBIT,12/01/2026,LADWP WEB PAY,-120.50,ACH,900,\nCREDIT,12/03/2026,DEPOSIT,500.00,DEP,1400,', 'Description,,Summary Amt.\nBeginning balance,,"1,000"\n\nDate,Description,Amount,Running Bal.\n12/01/2026,Beginning balance as of 12/01/2026,,"1,000"\n12/01/2026,LADWP WEB PAY,"-120.50",\n12/03/2026,DEPOSIT,"500.00",', '"12/01/2026","-120.50","*","","LADWP WEB PAY"\n"12/03/2026","500.00","*","","DEPOSIT"', 'Date,Description,Withdrawals,Deposits\n12/1/26,LADWP WEB PAY,120.50,\n12/3/26,DEPOSIT,,500'])
+    { const r = L.bankFromRows(L.csv(f)); assert.deepEqual([r.lines, r.errors], [want, []]); }
+  assert.equal(L.bankFromRows(L.csv('Date,Description,Amount,Balance\n12/03/2026,B,5,105\n12/01/2026,A,100,100')).balance, 10500);
+  assert.deepEqual(L.bankFromOfx('<OFX><BANKTRANLIST><STMTTRN>\n<TRNTYPE>DEBIT\n<DTPOSTED>20261201120000[-8:PST]\n<TRNAMT>-120.50\n<NAME>LADWP WEB PAY\n</STMTTRN><STMTTRN><DTPOSTED>20261203</DTPOSTED><TRNAMT>500</TRNAMT><NAME>DEPOSIT</NAME></STMTTRN>').lines, want);
+  assert.equal(L.anyDate('46357'), '2026-12-01'); assert.equal(L.anyDate('2026-02-30'), null); assert.equal(L.hideNumbers('ACH 1234-5678-9012 on 12/01'), 'ACH …9012 on 12/01');
+});
+test('a bank line finds its record, and the account its payee used before', () => {
+  const L = globalThis.Logic, g = (id, d, acc, dr, cr, entry = 'LADWP web', source = 'entry') => ({ source, source_id: id, entry_date: d, entry, account: acc, debit_cents: dr, credit_cents: cr }), led = [g('a', '2026-12-02', '1000 Cash', 0, 12050), g('a', '2026-12-02', '6020 Power', 12050, 0), g('b', '2026-11-30', '1000 Cash', 0, 12050), g('p', '2026-12-03', '1000 Cash', 50000, 0, 'Payment received', 'payment')];
+  const s = L.suggest({ description: 'LADWP WEB PAY 55', posted_on: '2026-12-01', amount_cents: -12050 }, '1000', led, new Set(['b'])); assert.deepEqual(s.found.map(x => x.source_id), ['a']); assert.equal(s.account, '6020 Power');
+  assert.equal(L.suggest({ description: 'DEPOSIT', posted_on: '2026-12-04', amount_cents: 50000 }, '1000', led, new Set()).found[0].source, 'payment');
+});
+test('the first sheet of an Excel workbook is read', async () => {
+  const f = require('node:fs').readFileSync(require('node:path').join(__dirname, 'ledger.xlsx')), rows = await globalThis.Logic.xlsx(f.buffer.slice(f.byteOffset, f.byteOffset + f.length)), r = globalThis.Logic.ledgerFromRows(rows);
+  assert.deepEqual(r.errors, []); assert.equal(r.entries[0].on, '2026-01-05'); assert.equal(r.entries[0].what, 'Smith & Sons <repair>'); assert.equal(r.entries[0].lines[0].debit, 12345);
+});
+
+test('the bank register works back from the statement balance and finds gaps', () => {
+  const L = globalThis.Logic, l = (d, c) => ({ posted_on: d, amount_cents: c }), b = L.bankBook([l('2026-01-10', -500), l('2026-02-10', 200), l('2026-03-01', 100)], [{ balance_cents: 1000, balance_on: '2026-02-28' }], { from: '2026-02-01', to: '2026-03-31' });
+  assert.deepEqual([b.opening, b.closing, b.rows.map(x => x.balance), b.gaps], [800, 1100, [1000, 1100], []]); assert.equal(L.bankBook([l('2026-02-10', 200)], [], { from: '2026-02-01', to: '2026-02-28' }).closing, null);
+  assert.deepEqual(L.bankBook([l('2026-02-10', 200)], [{ balance_cents: 100, balance_on: '2026-01-31' }, { balance_cents: 900, balance_on: '2026-02-28' }], { from: '2026-02-01', to: '2026-02-28' }).gaps, [['2026-01-31', '2026-02-28']]);
+});

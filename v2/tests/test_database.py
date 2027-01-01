@@ -300,3 +300,33 @@ def test_building_details_are_read_by_owners_and_changed_by_staff(w):
         assert w.as_("olga", f"delete from public.{t}") == 0
     w.fails("olga", "insert into public.building_facts(association_id,topic,label,value) values (%s,'materials','Walls','x')", w.a, match="row-level"); w.fails("kate", "insert into public.building_projects(association_id,title,year_only) values (%s,'x',true)", w.a)
     d = w.as_("kate", "insert into public.documents(association_id,folder,title,storage_path,project_id) values (%s,'contracts','Roof contract',%s,%s) returning id", w.a, f"{w.a}/roof.pdf", p)[0][0]; w.as_("kate", "delete from public.building_projects where id=%s", p); assert w.root("select project_id from public.documents where id=%s", d) == [(None,)]
+
+def test_ledger_import_is_all_or_nothing_and_can_be_undone(w):
+    line = lambda c, d, k: {"account": acct(w, c), "debit": d, "credit": k}; good = {"on": "2026-01-05", "what": "Water bill", "ref": "77", "lines": [line("6020", 500, 0), line("1000", 0, 500)]}; q = "select public.import_entries(%s,'gl.csv',%s)"
+    for n in ("bea", "olga", "eve"): w.fails(n, q, w.a, json.dumps([good]), match="Not allowed")
+    w.fails("kate", q, w.a, json.dumps([good]), aal="aal1", match="Not allowed"); w.fails("kate", q, w.a, json.dumps([good, {**good, "lines": [line("6020", 500, 0), line("1000", 0, 400)]}]), match="must be equal")
+    w.fails("kate", q, w.a, json.dumps([{**good, "on": "2099-01-01"}]), match="future"); w.fails("kate", q, w.a, "[]", match="between 1"); before = w.root("select count(*) from public.entries")[0][0]
+    i = w.as_("kate", q, w.a, json.dumps([good, good]))[0][0]; assert w.root("select count(*) from public.entries")[0][0] == before + 2; assert w.as_("kate", "select count(*) from public.general_ledger(%s) where entry='Water bill'", w.a)[0][0] == 4
+    for n in ("bea", "olga", "eve"): w.fails(n, "select public.undo_import(%s)", i, match="Not allowed")
+    assert w.as_("olga", "select * from public.imports") == [] and w.as_("eve", "select * from public.imports") == []; w.as_("kate", "select public.undo_import(%s)", i); assert w.root("select count(*) from public.entries where import_id=%s and voided_at is not null", i)[0][0] == 2; w.fails("kate", "select public.undo_import(%s)", i, match="already undone")
+
+def test_bank_lines_are_reviewed_once(w):
+    q = "select public.import_bank(%s,%s,'bank.csv',%s)"; cash = acct(w, "1000"); rows = [{"on": "2026-01-05", "what": "DWP", "amount": -500}, {"on": "2026-01-05", "what": "DWP", "amount": -500}, {"on": "2026-01-06", "what": "DEPOSIT", "amount": 700}, {"on": "2026-01-07", "what": "X", "amount": -500}]
+    w.root("update public.accounts set is_cash=true where id=%s", cash)
+    for n in ("bea", "olga", "eve"): w.fails(n, q, w.a, cash, json.dumps(rows), match="Not allowed")
+    w.fails("kate", q, w.a, acct(w, "6020"), json.dumps(rows), match="bank account"); assert w.as_("kate", q, w.a, cash, json.dumps(rows))[0][0] == 4; w.fails("kate", q, w.a, cash, json.dumps(rows), match="already in the portal")
+    assert w.as_("kate", q, w.a, cash, json.dumps(rows + [{"on": "2026-01-08", "what": "Y", "amount": 5}]))[0][0] == 1
+    assert w.as_("olga", "select * from public.bank_lines") == []; a, b, dep, x, y = [r[0] for r in w.root("select id from public.bank_lines order by posted_on, description, seq")]; go = "select public.post_bank_line(%s,%s,%s,%s)"; match = "select public.match_bank_line(%s,%s,%s,%s)"
+    w.fails("bea", go, a, acct(w, "6020"), None, None, match="Not allowed"); w.fails("kate", go, a, cash, None, None, match="different account"); w.fails("kate", go, a, acct(w, "1200"), None, None, match="different account")
+    w.as_("kate", go, a, acct(w, "6020"), None, None); w.fails("kate", go, a, acct(w, "6020"), None, None, match="already reviewed"); e = w.root("select entry_id from public.bank_lines where id=%s", a)[0][0]; assert w.root("select debit_cents-credit_cents from public.entry_lines where entry_id=%s and account_id=%s", e, cash)[0][0] == -500
+    w.fails("kate", match, b, e, None, None); w.fails("kate", match, dep, e, None, None, match="do not match"); mine = post(w, "kate", "6020", "1000"); w.as_("kate", match, b, mine, None, None)
+    u = w.root("select id from public.units where association_id=%s order by label limit 1", w.a)[0][0]; w.fails("kate", go, dep, None, u, json.dumps([{"kind": "regular_assessment", "amount": 600}]), match="do not match"); w.as_("kate", go, dep, None, u, json.dumps([{"kind": "regular_assessment", "amount": 700}]))
+    p = w.root("select payment_id from public.bank_lines where id=%s", dep)[0][0]; assert w.root("select amount_cents from public.payments where id=%s", p)[0][0] == 700; i = w.root("select import_id from public.bank_lines where id=%s", a)[0][0]; w.fails("kate", "select public.undo_import(%s)", i, match="already reviewed")
+    w.as_("kate", "update public.entries set voided_at=now(), void_reason='x' where id=%s", e); w.as_("kate", "update public.payments set voided_at=now(), void_reason='x' where id=%s", p); assert w.root("select num_nonnulls(entry_id,payment_id,note) from public.bank_lines where id in (%s,%s)", a, dep) == [(0,), (0,)]
+    w.as_("kate", match, x, None, None, "Recorded elsewhere"); w.as_("kate", match, x, None, None, None); w.as_("kate", match, b, None, None, None); w.as_("kate", "select public.undo_import(%s)", i); assert w.root("select count(*) from public.bank_lines where import_id=%s", i)[0][0] == 0
+
+
+def test_vendors_are_for_staff_only(w):
+    i = w.as_("kate", "insert into public.vendors(association_id,name,website) values (%s,'DWP','https://ladwp.example') returning id", w.a)[0][0]; assert len(w.as_("bea", "select * from public.vendors")) == 1
+    for n in ("olga", "tina", "eve"): assert w.as_(n, "select * from public.vendors") == []
+    assert w.as_("kate", "select * from public.vendors", aal="aal1") == []; w.fails("bea", "insert into public.vendors(association_id,name) values (%s,'x')", w.a, match="row-level"); assert w.as_("bea", "delete from public.vendors") == 0; w.fails("kate", "update public.vendors set website='javascript:alert(1)' where id=%s", i, match="website")

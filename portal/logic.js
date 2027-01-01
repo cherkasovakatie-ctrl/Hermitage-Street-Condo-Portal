@@ -164,5 +164,77 @@
   function phoneMask(s) { s = String(s ?? '').trim(); if (s[0] === '+') return '+' + s.replace(/\D/g, '').slice(0, 15); const d = usDigits(s).slice(0, 10); return d.length < 4 ? (d ? '(' + d : '') : `(${d.slice(0, 3)}) ${d.slice(3, 6)}${d.length > 6 ? '-' + d.slice(6) : ''}`; }
   // Returns the number to store, '' for an empty box, or null when the number is incomplete.
   function phoneValue(s) { s = String(s ?? '').trim(); if (!s) return ''; if (s[0] === '+') { const v = '+' + s.replace(/\D/g, ''); if (/^\+1[2-9]\d{2}[2-9]\d{6}$/.test(v)) return v.slice(2); return /^\+(?!1)[1-9]\d{7,14}$/.test(v) ? v : null; } const d = usDigits(s); return /^[2-9]\d{2}[2-9]\d{6}$/.test(d) ? d : null; }
-  root.Logic = { overview, book, aging, reviewed, monthEnd, phoneMask, phoneValue, portion, cashEntries, visibleYears, monthly, period, fiscalYear, statements, register, FUNDS, ledger, usual, entryLines, cents, usd, iso, csv, unitsFromCsv, toCsv, status };
+  // ---------- imports ----------
+  // A signed amount in cents, from forms such as 1,234.50, $45, (45.00), -45 or 45.00-. Null when it is not an amount.
+  const toCents = v => { const t = String(v ?? '').replace(/[$,\s]/g, '').replace(/−/g, '-'); if (!t) return null; const neg = /^\(.*\)$/.test(t) || /^-|-$/.test(t), n = t.replace(/[()\-+]/g, ''); if (!/^(\d+(\.\d*)?|\.\d+)$/.test(n)) return null; const c = Math.round(Number(n) * 100); return neg ? -c : c; };
+  // Reads 2026-12-31, 12/31/2026, 12/31/26, 20261231 and the day numbers Excel stores. Null when it is not a date.
+  function anyDate(v) { const s = String(v ?? '').trim(), n = Number(s); let m;
+    if (/^\d{5}(\.\d+)?$/.test(s) && n > 20000 && n < 80000) return new Date(Math.round((Math.floor(n) - 25569) * 864e5)).toISOString().slice(0, 10);
+    if ((m = /^(\d{4})(\d\d)(\d\d)/.exec(s)) && /^\d{8}/.test(s)) return moveIn(`${m[1]}-${m[2]}-${m[3]}`) || null;
+    if ((m = /^(\d{1,2})[/-](\d{1,2})[/-](\d{2}|\d{4})$/.exec(s))) return moveIn(`${m[1]}/${m[2]}/${m[3].length === 2 ? '20' + m[3] : m[3]}`) || null;
+    return moveIn(s.slice(0, 10)) || null; }
+  // Long numbers, such as account numbers in bank descriptions, keep only their last four digits.
+  const hideNumbers = t => String(t || '').replace(/\d(?:[ -]?\d){8,}/g, x => '…' + x.replace(/\D/g, '').slice(-4)).replace(/\s+/g, ' ').trim();
+  // Finds the column for each need in the first rows, which may hold a report title instead of headings.
+  const COLUMN = { entry_no: [/^(entry|journal|journal entry|je|trans|transaction|trx)\.? ?(no\.?|number|#|id)$/], date: [/^post(ing|ed)? date$/, /^date$/, /^(transaction|entry|effective|gl|trans) date$/], text: [/^(entry|description|memo\/description|entry description|transaction description)$/, /^(memo|payee|comments?|details?|particulars)$/], name: [/^(name|payee|vendor)$/],
+    ref: [/^(ref|reference|num|number|no\.?|doc|document|check|check or slip|cheque)\.? ?(#|no\.?|number)?$/], account: [/^(distribution )?account( name| full name)?$/, /^(gl|ledger) account$/, /^category$/], debit: [/^debits?( amount)?$/, /^(withdrawals?|money out|paid out|payments?)( amount)?$/], credit: [/^credits?( amount)?$/, /^(deposits?|money in|paid in)( amount)?$/], balance: [/^(running |ending |available )?bal(ance|\.)?$/], amount: [/^(transaction )?amount( \(?usd\)?)?$/] };
+  function columns(rows) { for (let n = 0; n < Math.min(rows.length, 25); n++) { const h = rows[n].map(c => String(c).toLowerCase().trim()), at = {}; for (const k in COLUMN) for (const r of COLUMN[k]) { const i = h.findIndex(c => r.test(c)); if (i >= 0) { at[k] = i; break; } } if (at.date != null && (at.amount != null || at.debit != null || at.credit != null)) return { at, from: n + 1 }; } return null; }
+  // Turns a ledger file into balanced entries. Lines belong together by entry number, then by date, reference and text.
+  function ledgerFromRows(rows) {
+    const c = columns(rows); if (!c) return { entries: [], errors: ['The file needs columns named Date, Account, Debit and Credit.'] };
+    const { at } = c, get = (r, k) => at[k] == null ? '' : String(r[at[k]] ?? '').trim(), lines = [], errors = []; let account = '', last = {}, skipped = 0;
+    if (at.account == null && (at.debit == null || at.credit == null)) return { entries: [], errors: ['The file needs an Account column, or separate Debit and Credit columns.'] };
+    rows.slice(c.from).forEach((r, i) => { const first = String(r.find(x => String(x).trim()) ?? '').trim(), filled = r.filter(x => String(x).trim()).length;
+      if (/^(grand )?totals?\b/i.test(first) || /^(net change|beginning balance|ending balance|opening balance)/i.test(first) || r.some(x => /^(beginning|ending|opening) balance$/i.test(String(x).trim()))) { if (/balance/i.test(r.join(' '))) skipped++; return; }
+      const raw = get(r, 'date'), d = anyDate(raw); if (at.account == null && !d) { if (filled <= 2) account = first; return; }
+      const acc = at.account == null ? account : get(r, 'account'), dr = toCents(get(r, 'debit')) || 0, cr = toCents(get(r, 'credit')) || 0, am = at.debit == null && at.credit == null ? toCents(get(r, 'amount')) || 0 : 0, net = dr - cr + am;
+      if (raw && !d) { errors.push(`Row ${c.from + i + 1} has a date that does not look right: ${raw}.`); return; } if (!net) return; if (!acc) { if (raw) errors.push(`Row ${c.from + i + 1} has no account.`); return; }
+      // A journal report writes the date and number only on the first line of each entry.
+      if (d) last = { d, no: get(r, 'entry_no'), ref: get(r, 'ref'), what: '' }; if (!last.d) { errors.push(`Row ${c.from + i + 1} has no date.`); return; }
+      const name = at.name === at.text ? '' : get(r, 'name'), text = get(r, 'text'), what = hideNumbers([name, text].filter(Boolean).join(': ')); last.what ||= what;
+      lines.push({ on: last.d, no: last.no, ref: hideNumbers(get(r, 'ref') || last.ref), what: what || last.what, account: acc, net }); });
+    let open = lines; const entries = [], combined = [];
+    for (const key of [l => l.no && [l.no, l.on], l => [l.on, l.ref, l.what], l => l.ref && [l.on, l.ref], l => [l.on]]) { const m = new Map(), rest = []; for (const l of open) { const k = key(l); if (!k) { rest.push(l); continue; } const s = JSON.stringify(k); m.has(s) ? m.get(s).push(l) : m.set(s, [l]); }
+      for (const g of m.values()) { if (g.reduce((t, l) => t + l.net, 0) || g.length < 2) { rest.push(...g); continue; } const e = { on: g[0].on, ref: g.find(l => l.ref)?.ref || '', what: g.find(l => l.what)?.what || 'Imported entry', lines: g.map(l => ({ account: l.account, debit: Math.max(l.net, 0), credit: Math.max(-l.net, 0) })) }; if (key(g[0]).length === 1) combined.push(e.on); entries.push(e); } open = rest; }
+    const bad = {}; for (const l of open) bad[l.on] = (bad[l.on] || 0) + l.net; const days = Object.entries(bad); if (days.length) errors.push(`Debits and credits are not equal on ${days.length} ${days.length === 1 ? 'day' : 'days'}: ${days.slice(0, 4).map(([d, n]) => `${d} (${usd(n)})`).join(', ')}.`);
+    if (!entries.length && !errors.length) errors.push('The file has no entries.'); entries.sort((a, b) => a.on.localeCompare(b.on)); return { entries, errors, combined: combined.length, skipped };
+  }
+  // Turns a bank download into transactions. Money in is positive.
+  function bankFromRows(rows) {
+    let c = columns(rows); const first = rows[0] || [];
+    if (!c && anyDate(first[0]) && toCents(first[1]) != null) c = { at: { date: 0, amount: 1, text: first.length - 1 }, from: 0 };
+    if (!c) return { lines: [], errors: ['The file needs columns named Date, Description and Amount.'] }; const { at } = c, get = (r, k) => at[k] == null ? '' : String(r[at[k]] ?? '').trim(), lines = [], errors = [], kept = [];
+    rows.slice(c.from).forEach((r, i) => { const raw = get(r, 'date'), d = anyDate(raw); if (!raw) return; const a = toCents(get(r, 'amount')), n = a != null ? a : Math.abs(toCents(get(r, 'credit')) || 0) - Math.abs(toCents(get(r, 'debit')) || 0); if (!n) return; if (!d) { errors.push(`Row ${c.from + i + 1} has a date that does not look right: ${raw}.`); return; }
+      const ref = get(r, 'ref'), held = toCents(get(r, 'balance')); if (held != null) kept.push([d, held]); const text = [get(r, 'text'), at.name === at.text ? '' : get(r, 'name')].filter(Boolean).join(' '); lines.push({ on: d, what: hideNumbers([text || 'Bank transaction', /^\d{1,8}$/.test(ref) && Number(ref) && !text.includes(ref) ? '#' + ref : ''].filter(Boolean).join(' ')).slice(0, 300), amount: n }); });
+    if (!lines.length && !errors.length) errors.push('The file has no transactions.');
+    // The newest balance is on the first row when the bank lists the newest transaction first.
+    const end = kept.length ? kept[0][0] > kept.at(-1)[0] ? kept[0] : kept.at(-1) : null, last = lines.reduce((t, l) => l.on > t ? l.on : t, ''); return { lines, errors, balance: end && end[0] === last ? end[1] : null, last };
+  }
+  function bankFromOfx(text) { const lines = text.split(/<STMTTRN>/i).slice(1).map(b => { const t = k => unxml((new RegExp(`<${k}>([^<\\r\\n]*)`, 'i').exec(b) || [])[1] || '').trim(), no = t('CHECKNUM'); return { on: anyDate(t('DTPOSTED')), amount: toCents(t('TRNAMT')), what: hideNumbers([...new Set([t('NAME'), t('MEMO')])].filter(Boolean).join(' ') + (no && Number(no) ? ' #' + no : '')).slice(0, 300) || 'Bank transaction' }; }).filter(l => l.on && l.amount); return { lines, errors: lines.length ? [] : ['The file has no transactions.'], balance: toCents(/<LEDGERBAL>[\s\S]*?<BALAMT>([^<\r\n]*)/i.exec(text)?.[1]), last: lines.reduce((t, l) => l.on > t ? l.on : t, '') }; }
+  // Reads the first sheet of an Excel workbook. An .xlsx file is a zip archive of XML files.
+  const unxml = s => s.replace(/&#x([0-9a-f]+);/gi, (_, h) => String.fromCodePoint(parseInt(h, 16))).replace(/&#(\d+);/g, (_, d) => String.fromCodePoint(d)).replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&');
+  async function xlsx(buffer) {
+    const v = new DataView(buffer), at = {}; let e = v.byteLength - 22; while (e >= 0 && v.getUint32(e, true) !== 0x06054b50) e--; if (e < 0) throw new Error('not a workbook');
+    for (let n = v.getUint16(e + 10, true), p = v.getUint32(e + 16, true); n > 0; n--) { const len = v.getUint16(p + 28, true); at[new TextDecoder().decode(new Uint8Array(buffer, p + 46, len))] = [v.getUint16(p + 10, true), v.getUint32(p + 20, true), v.getUint32(p + 42, true)]; p += 46 + len + v.getUint16(p + 30, true) + v.getUint16(p + 32, true); }
+    const read = async name => { if (!at[name]) return ''; const [how, size, o] = at[name], d = new Uint8Array(buffer, o + 30 + v.getUint16(o + 26, true) + v.getUint16(o + 28, true), size); return how ? new Response(new Blob([d]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).text() : new TextDecoder().decode(d); };
+    const text = x => unxml([...x.replace(/<rPh\b.*?<\/rPh>/gs, '').matchAll(/<t\b[^>]*?(?:\/>|>(.*?)<\/t>)/gs)].map(m => m[1] || '').join('')), strings = [...(await read('xl/sharedStrings.xml')).matchAll(/<si>(.*?)<\/si>/gs)].map(m => text(m[1]));
+    const book = await read('xl/workbook.xml'), id = /<sheet\b[^>]*?r:id="([^"]+)"/.exec(book)?.[1], rel = [...(await read('xl/_rels/workbook.xml.rels')).matchAll(/<Relationship\b[^>]*>/g)].map(m => m[0]).find(r => r.includes(`Id="${id}"`)), target = /Target="([^"]+)"/.exec(rel || '')?.[1]?.replace(/^\//, '');
+    const sheet = await read(target ? (target.startsWith('xl/') ? target : 'xl/' + target) : 'xl/worksheets/sheet1.xml'), col = r => [...r.replace(/\d/g, '')].reduce((n, c) => n * 26 + c.charCodeAt(0) - 64, 0) - 1;
+    return [...sheet.matchAll(/<row\b[^>]*?(?:\/>|>(.*?)<\/row>)/gs)].map(m => { const row = []; let next = 0; for (const x of (m[1] || '').matchAll(/<c\b([^>]*?)(?:\/>|>(.*?)<\/c>)/gs)) { const r = /\br="([A-Z]+)\d+"/.exec(x[1]), i = r ? col(r[1]) : next, t = /\bt="(\w+)"/.exec(x[1])?.[1], b = x[2] || '', w = /<v>(.*?)<\/v>/s.exec(b)?.[1]; next = i + 1; row[i] = (t === 's' ? strings[w] : t === 'inlineStr' ? text(b) : unxml(w || '')) || ''; } return Array.from(row, c => (c ?? '').trim()); }).filter(r => r.some(Boolean));
+  }
+  // Two descriptions are the same payee when their first words agree, ignoring dates, numbers and codes.
+  const payee = t => String(t).toLowerCase().replace(/\b(ach|debit|credit|online|payment|pmt|purchase|pos|checkcard|withdrawal|deposit|transfer|to|from|the)\b/g, ' ').replace(/[^a-z ]/g, ' ').trim().split(/\s+/).filter(w => w.length > 2).slice(0, 2).join(' ');
+  // For one bank line: the record already in the portal it most likely is, and the account the same payee was last posted to.
+  function suggest(line, code, ledger, taken, days = 10) {
+    const near = new Map(), gap = d => Math.abs(Date.parse(d) - Date.parse(line.posted_on)) / 864e5, k = payee(line.description); let acct = null;
+    for (const l of ledger) { const c = l.account.split(' ')[0]; if (l.source !== 'invoice' && l.source_id && !taken.has(l.source_id) && c === code && gap(l.entry_date) <= days) { const x = near.get(l.source_id) || { l, net: 0 }; x.net += Number(l.debit_cents) - Number(l.credit_cents); near.set(l.source_id, x); } else if (k && l.source === 'entry' && !acct && c !== code && payee(l.entry) === k && Number(l.debit_cents) > 0 === line.amount_cents < 0) acct = l.account; }
+    return { found: [...near.values()].filter(x => x.net === Number(line.amount_cents)).sort((a, b) => gap(a.l.entry_date) - gap(b.l.entry_date)).slice(0, 5).map(x => x.l), account: acct };
+  }
+  // The bank's own register. Balances are worked out from the newest statement balance, and two balances that disagree show a gap.
+  function bankBook(lines, anchors, p) {
+    const l = [...lines].sort((a, b) => a.posted_on.localeCompare(b.posted_on) || b.amount_cents - a.amount_cents), sum = (from, to) => l.reduce((t, x) => x.posted_on > from && x.posted_on <= to ? t + x.amount_cents : t, 0), known = anchors.filter(a => a.balance_cents != null).sort((a, b) => a.balance_on.localeCompare(b.balance_on)), end = known.at(-1), at = d => !end ? null : d <= end.balance_on ? end.balance_cents - sum(d, end.balance_on) : end.balance_cents + sum(end.balance_on, d);
+    const before = new Date(p.from + 'T12:00'); before.setDate(before.getDate() - 1); const opening = at(iso(before)); let run = opening; const rows = l.filter(x => x.posted_on >= p.from && x.posted_on <= p.to).map(x => ({ ...x, balance: run === null ? null : run += x.amount_cents }));
+    return { opening, closing: run, rows, gaps: known.slice(1).filter((a, i) => a.balance_cents - known[i].balance_cents !== sum(known[i].balance_on, a.balance_on)).map(a => [known[known.indexOf(a) - 1].balance_on, a.balance_on]) };
+  }
+  root.Logic = { toCents, anyDate, hideNumbers, ledgerFromRows, bankFromRows, bankFromOfx, bankBook, xlsx, payee, suggest, overview, book, aging, reviewed, monthEnd, phoneMask, phoneValue, portion, cashEntries, visibleYears, monthly, period, fiscalYear, statements, register, FUNDS, ledger, usual, entryLines, cents, usd, iso, csv, unitsFromCsv, toCsv, status };
 })(typeof window !== 'undefined' ? window : globalThis);
