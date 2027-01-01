@@ -291,3 +291,12 @@ def test_emergency_contacts_are_private(w):
     s = "select emergency_name from public.people where id=%s"; assert w.as_("bea", s, w.p["olga"]) == [("Ann",)] and w.as_("omar", s, w.p["olga"], aal="aal1") == [] and w.as_("tina", s, w.p["olga"], aal="aal1") == []
 def test_request_survives_removing_its_submitter(w):
     w.as_("olga", "insert into public.maintenance_requests(association_id,unit_id,title) values (%s,%s,'Leak')", w.a, w.u["1"], aal="aal1"); w.root("update public.maintenance_requests set submitted_by=null"); assert w.root("select count(*) from public.maintenance_requests where submitted_by is null") == [(1,)]
+
+
+def test_building_details_are_read_by_owners_and_changed_by_staff(w):
+    w.as_("kate", "insert into public.building_facts(association_id,topic,label,value) values (%s,'materials','Roof','Flat')", w.a); p = w.as_("kate", "insert into public.building_projects(association_id,title,finished_on,year_only) values (%s,'Roof','2018-01-01',true) returning id", w.a)[0][0]
+    for t in ("building_facts", "building_projects"):
+        assert len(w.as_("olga", f"select * from public.{t}")) == 1 and w.as_("eve", f"select * from public.{t}") == [] and w.as_("tina", f"select * from public.{t}") == [] and w.as_("kate", f"select * from public.{t}", aal="aal1") == []
+        assert w.as_("olga", f"delete from public.{t}") == 0
+    w.fails("olga", "insert into public.building_facts(association_id,topic,label,value) values (%s,'materials','Walls','x')", w.a, match="row-level"); w.fails("kate", "insert into public.building_projects(association_id,title,year_only) values (%s,'x',true)", w.a)
+    d = w.as_("kate", "insert into public.documents(association_id,folder,title,storage_path,project_id) values (%s,'contracts','Roof contract',%s,%s) returning id", w.a, f"{w.a}/roof.pdf", p)[0][0]; w.as_("kate", "delete from public.building_projects where id=%s", p); assert w.root("select project_id from public.documents where id=%s", d) == [(None,)]
