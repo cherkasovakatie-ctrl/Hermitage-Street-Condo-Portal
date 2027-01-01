@@ -277,3 +277,17 @@ def test_invoice_deliveries(w):
     w.fails("eve", q, w.b, i, match="row-level security"); assert len(w.as_("bea", "select * from public.invoice_deliveries")) == 1 and w.as_("olga", "select * from public.invoice_deliveries", aal="aal1") == []; w.fails("kate", "delete from public.invoice_deliveries", match="permission denied")
 def test_only_owners_can_live_elsewhere(w):
     q = "update public.unit_people set lives_here=false where unit_id=%s and relation=%s"; assert w.as_("kate", q, w.u["1"], "owner") == 1; w.fails("kate", q, w.u["1"], "tenant", match="only_owners_live_elsewhere"); assert w.as_("bea", q, w.u["1"], "owner") == 0; w.fails("kate", "update public.units set bedrooms=99 where id=%s", w.u["1"], match="bedrooms")
+def test_maintenance_requests_rules(w):
+    q = "insert into public.maintenance_requests(association_id,unit_id,title) values (%s,%s,'Leak') returning id"; i = w.as_("olga", q, w.a, w.u["1"], aal="aal1")[0][0]
+    for n, l in (("omar", "aal1"), ("tina", "aal1"), ("eve", "aal2"), ("bea", "aal2")): w.fails(n, q, w.a, w.u["1"], aal=l, match="row-level security")
+    see = lambda n, l="aal1": len(w.as_(n, "select * from public.maintenance_requests", aal=l)); assert (see("olga"), see("omar"), see("tina"), see("bea", "aal2"), see("eve", "aal2")) == (1, 0, 0, 1, 0)
+    w.fails("olga", "insert into public.maintenance_requests(association_id,unit_id,title,status) values (%s,%s,'x','done')", w.a, w.u["1"], aal="aal1", match="permission denied"); st = "update public.maintenance_requests set status=%s where id=%s"; w.fails("olga", st, "done", i, aal="aal1", match="only withdraw"); assert w.as_("bea", st, "done", i) == 0; w.as_("kate", st, "in_review", i); w.fails("kate", "update public.maintenance_requests set title='x' where id=%s", i, match="permission denied")
+    n = "insert into public.request_notes(association_id,request_id,body) values (%s,%s,'hi')"; w.as_("olga", n, w.a, i, aal="aal1"); w.as_("bea", n, w.a, i)
+    for u, l in (("omar", "aal1"), ("tina", "aal1"), ("eve", "aal2")): w.fails(u, n, w.a, i, aal=l, match="row-level security")
+    assert len(w.as_("olga", "select * from public.request_notes", aal="aal1")) == 2 and w.as_("tina", "select * from public.request_notes", aal="aal1") == []; assert w.as_("olga", st, "withdrawn", i, aal="aal1") == 1; w.fails("olga", st, "withdrawn", i, aal="aal1", match="only withdraw"); assert w.root("select closed_at is not null from public.maintenance_requests")[0][0]
+def test_emergency_contacts_are_private(w):
+    q = "select public.update_my_emergency_contact(%s,'Ann','8185550199')"; w.as_("olga", q, w.p["olga"], aal="aal1")
+    for n in ("omar", "tina"): w.fails(n, q, w.p["olga"], aal="aal1", match="Not allowed")
+    s = "select emergency_name from public.people where id=%s"; assert w.as_("bea", s, w.p["olga"]) == [("Ann",)] and w.as_("omar", s, w.p["olga"], aal="aal1") == [] and w.as_("tina", s, w.p["olga"], aal="aal1") == []
+def test_request_survives_removing_its_submitter(w):
+    w.as_("olga", "insert into public.maintenance_requests(association_id,unit_id,title) values (%s,%s,'Leak')", w.a, w.u["1"], aal="aal1"); w.root("update public.maintenance_requests set submitted_by=null"); assert w.root("select count(*) from public.maintenance_requests where submitted_by is null") == [(1,)]
