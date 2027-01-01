@@ -92,3 +92,8 @@ test('a document gives its cost, dates, maker and warranty', () => {
   const i = L.readFacts(['CERTIFICATE OF INSURANCE', 'Issued 1/15/2026', 'Policy period', '02/06/2026  02/06/2027', 'Each occurrence $1,000,000']); assert.deepEqual([i.start, i.end], ['2026-02-06', '2027-02-06']); const r = L.readFacts(['THE HOME DEPOT', '06/03/26 10:22', 'LED BULB 9.97', 'SUBTOTAL 9.97', 'SALES TAX 0.95', 'TOTAL $10.92', 'VISA']); assert.deepEqual([r.total, r.company], [1092, 'THE HOME DEPOT']);
   assert.deepEqual(L.readFacts(['Hello']).total, null); assert.equal(L.later('2024-02-29', 1), '2025-02-28'); assert.equal(L.usualLife('New water heater'), 10); assert.equal(L.usualLife('Art'), null);
 });
+
+test('an emailed order names its dealer, and a warranty end is not the work date', () => {
+  const order = L.readFacts(['Order Date:  December 23, 2021', 'Dealer:  SAMPLE HEAT A C REFRIG', "'COSTCO KIOSK'.", 'LENNOX HVAC $1', '$10800.00', 'Order Total:  $11700.00']); assert.deepEqual([order.total, order.date, order.company, order.brand], [1170000, '2021-12-23', 'SAMPLE HEAT A C REFRIG', 'Lennox']);
+  const reg = L.readFacts(['purchase/installation date.', 'Serial Number Product Type  Brand  Model  Warranty Expiration', '1234A56789  PACKAGED AC  LENNOX  ABC14GX30-054EP-2  12/28/2099']); assert.deepEqual([reg.date, reg.warranty], [null, '2099-12-28']);
+});
