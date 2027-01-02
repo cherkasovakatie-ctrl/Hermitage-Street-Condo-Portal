@@ -1,0 +1,10 @@
+-- A short emergency list that every resident can open. It holds only what each person agreed to share, and nothing until they agree.
+alter table public.people add column list_phone boolean not null default false, add column list_email boolean not null default false, add column list_contact boolean not null default false;
+create function public.share_on_emergency_list(person uuid, phone_ok boolean, email_ok boolean, contact_ok boolean) returns void language plpgsql security definer set search_path = '' as $$ begin
+  update public.people p set list_phone = coalesce(phone_ok,false), list_email = coalesce(email_ok,false), list_contact = coalesce(contact_ok,false) where p.id = person and (p.user_id = (select auth.uid()) or app.level(p.association_id,'people') = 2);
+  if not found then raise exception 'Not allowed' using errcode = '42501'; end if; end $$;
+create function public.resident_emergency_list(a uuid) returns table (person_id uuid, unit_id uuid, full_name text, relation text, lives_here boolean, phone text, email text, emergency_name text, emergency_phone text) language sql stable security definer set search_path = '' as $$
+  select p.id, x.unit_id, p.full_name, x.relation::text, x.lives_here, case when p.list_phone then p.phone end, case when p.list_email then p.email end, case when p.list_contact then p.emergency_name end, case when p.list_contact then p.emergency_phone end
+  from public.unit_people x join public.people p on p.id = x.person_id where app.is_member(a) and x.association_id = a and x.starts_on <= current_date and (x.ends_on is null or x.ends_on >= current_date)
+    and ((p.list_phone and p.phone is not null) or (p.list_email and p.email is not null) or (p.list_contact and (p.emergency_name <> '' or p.emergency_phone is not null))) order by p.full_name, p.id $$;
+revoke all on function public.share_on_emergency_list(uuid,boolean,boolean,boolean), public.resident_emergency_list(uuid) from public, anon; grant execute on function public.share_on_emergency_list(uuid,boolean,boolean,boolean), public.resident_emergency_list(uuid) to authenticated;
