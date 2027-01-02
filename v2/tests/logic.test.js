@@ -97,3 +97,8 @@ test('an emailed order names its dealer, and a warranty end is not the work date
   const order = L.readFacts(['Order Date:  December 23, 2021', 'Dealer:  SAMPLE HEAT A C REFRIG', "'COSTCO KIOSK'.", 'LENNOX HVAC $1', '$10800.00', 'Order Total:  $11700.00']); assert.deepEqual([order.total, order.date, order.company, order.brand], [1170000, '2021-12-23', 'SAMPLE HEAT A C REFRIG', 'Lennox']);
   const reg = L.readFacts(['purchase/installation date.', 'Serial Number Product Type  Brand  Model  Warranty Expiration', '1234A56789  PACKAGED AC  LENNOX  ABC14GX30-054EP-2  12/28/2099']); assert.deepEqual([reg.date, reg.warranty], [null, '2099-12-28']);
 });
+
+test('yearly filing dates and what a tax form is', () => {
+  const L = globalThis.Logic; assert.deepEqual([L.filingDue('federal', 2026), L.filingDue('1099', 2026), L.filingDue('state', 2022), L.filingDue('federal', 2026, 7), L.filingDue('sos', 2026)], ['2027-04-15', '2027-02-01', '2023-04-17', '2027-10-15', null]);
+  assert.deepEqual(L.taxFacts(['Form 1120-H  U.S. Income Tax Return for Homeowners Associations', 'For calendar year 2025 or tax year beginning']), { filing: 'federal', for_year: 2025 }); assert.deepEqual(L.taxFacts(['TAXABLE YEAR 2024', 'California Exempt Organization', 'CALIFORNIA FORM 199']), { filing: 'state', for_year: 2024 }); assert.deepEqual(L.taxFacts(['Statement of Information', 'Filed 2026']), { filing: 'sos', for_year: null }); assert.deepEqual(L.taxFacts(['THE HOME DEPOT 2026']), {});
+});

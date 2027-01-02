@@ -1,0 +1,4 @@
+-- Tax returns and yearly filings are listed by the year they cover, which is usually the year before they were filed.
+alter table public.documents add column filing text check (filing in ('federal','state','1099','sos','tax_other')), add column for_year int check (for_year between 1950 and 2100);
+grant select (filing,for_year), insert (filing,for_year), update (filing,for_year) on public.documents to authenticated;
+alter table public.documents drop constraint documents_folder_check, add constraint documents_folder_check check (folder in ('ccrs','bylaws','rules','minutes','budget_report','policy_statement','financials','insurance','contracts','reserve_study','elections','executive_session','unit_file','state_filings','taxes','backup','other','vendor_invoices','check_registers','bank_statements','canceled_checks','receipts','reimbursements','permits','amortization'));
