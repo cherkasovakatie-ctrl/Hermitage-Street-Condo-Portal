@@ -106,3 +106,8 @@ test('yearly filing dates and what a tax form is', () => {
 test('repeating work moves to its next date', () => {
   const L = globalThis.Logic; assert.deepEqual([L.nextDue('2027-08-19', 12, true), L.nextDue('2027-08-19', 12), L.nextDue('2027-12-31', 2), L.nextDue('2027-11-30', 1)], ['2028-08-01', '2028-08-19', '2028-02-29', '2027-12-30']);
 });
+
+test('a loan is paid off to the cent', () => {
+  const L = globalThis.Logic, a = L.amortize(3000000, 8, 120, '2027-01-31'), sum = k => a.rows.reduce((t, r) => t + r[k], 0); assert.equal(a.payment, 36398); assert.equal(a.rows.length, 120); assert.equal(a.rows.at(-1).left, 0); assert.equal(sum('principal'), 3000000); assert.equal(sum('payment'), 3000000 + a.interest); assert.equal(a.rows[0].interest, 20000); assert.deepEqual([a.rows[1].on, a.rows[2].on, a.ends], ['2027-02-28', '2027-03-31', '2036-12-31']);
+  const z = L.amortize(100000, 0, 3, '2027-01-01'); assert.deepEqual([z.rows.map(r => r.payment), z.interest], [[33333, 33333, 33334], 0]); assert.equal(L.amortize(5000000, 8, 120, '2027-01-01').payment, 60664);
+});

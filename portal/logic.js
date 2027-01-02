@@ -263,6 +263,12 @@
   // When a yearly filing is due, moved to Monday when it falls on a weekend. The Statement of Information depends on the registration date, so it has no date here.
   // The next date for repeating work, counted from the day it was done. Short months keep their last day.
   const nextDue = (done, months, monthOnly) => { const [y, m, d] = done.split('-').map(Number), t = y * 12 + m - 1 + months, a = Math.floor(t / 12), b = t % 12 + 1; return `${a}-${String(b).padStart(2, '0')}-${String(monthOnly ? 1 : Math.min(d, new Date(a, b, 0).getDate())).padStart(2, '0')}`; };
+  // Equal monthly payments in whole cents. The last payment takes up the rounding.
+  const amortize = (cents, rate, months, first) => {
+    const i = rate / 1200, payment = Math.round(i ? cents * i / (1 - (1 + i) ** -months) : cents / months), rows = []; let left = cents;
+    for (let n = 1; n <= months && left > 0; n++) { const interest = Math.round(left * i), principal = n === months ? left : Math.min(left, payment - interest); left -= principal; rows.push({ n, on: nextDue(first, n - 1), payment: interest + principal, interest, principal, left }); }
+    const sum = k => rows.reduce((t, r) => t + r[k], 0); return { payment, rows, interest: sum('interest'), total: sum('payment'), ends: rows.at(-1).on };
+  };
   const filingDue = (kind, year, startMonth = 1) => {
     const end = startMonth - 1 || 12, y = startMonth === 1 ? year : year + 1, d = kind === '1099' ? new Date(Date.UTC(year + 1, 0, 31)) : ['federal', 'state'].includes(kind) ? new Date(Date.UTC(y, end + 3, 15)) : null; if (!d) return null;
     const w = d.getUTCDay(); d.setUTCDate(d.getUTCDate() + (w === 6 ? 2 : w === 0 ? 1 : 0)); return d.toISOString().slice(0, 10);
@@ -272,5 +278,5 @@
     const t = [].concat(lines).join(' '), filing = /statement of information|\bSI-?100\b|\bSI-?CID\b/i.test(t) ? 'sos' : /california form\s*(100|199|109)|franchise tax board/i.test(t) ? 'state' : /\b1120(-?H)?\b/i.test(t) ? 'federal' : /1099-?(NEC|MISC)/i.test(t) ? '1099' : null; if (!filing) return {};
     const y = filing === 'sos' ? null : (/(?:calendar|taxable|tax) year\D{0,15}(20\d\d)/i.exec(t) || /\b(20\d\d)\b/.exec(t) || [])[1]; return { filing, for_year: y ? Number(y) : null };
   };
-  root.Logic = { nextDue, filingDue, taxFacts, readFacts, datesIn, usualLife, later, toCents, anyDate, hideNumbers, ledgerFromRows, bankFromRows, bankFromOfx, bankBook, xlsx, payee, suggest, overview, book, aging, reviewed, monthEnd, phoneMask, phoneValue, portion, cashEntries, visibleYears, monthly, period, fiscalYear, statements, register, FUNDS, ledger, usual, entryLines, cents, usd, iso, csv, unitsFromCsv, toCsv, status };
+  root.Logic = { amortize, nextDue, filingDue, taxFacts, readFacts, datesIn, usualLife, later, toCents, anyDate, hideNumbers, ledgerFromRows, bankFromRows, bankFromOfx, bankBook, xlsx, payee, suggest, overview, book, aging, reviewed, monthEnd, phoneMask, phoneValue, portion, cashEntries, visibleYears, monthly, period, fiscalYear, statements, register, FUNDS, ledger, usual, entryLines, cents, usd, iso, csv, unitsFromCsv, toCsv, status };
 })(typeof window !== 'undefined' ? window : globalThis);
