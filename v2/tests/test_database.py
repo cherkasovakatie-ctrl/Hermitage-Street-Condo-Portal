@@ -269,6 +269,7 @@ def test_access_codes_stay_out_of_reach_and_out_of_the_log(w):
     w.as_("kate", save, w.a, k, ""); assert w.as_("kate", show, k) == [("4821",)]; w.as_("kate", save, w.a, k, "77"); assert w.as_("kate", show, k) == [("77",)]; w.root("update public.memberships set active=false where user_id=%s", w.users["olga"]); w.fails("olga", show, k, aal="aal1", match="permission")
 def test_vehicles_follow_the_people_an_owner_can_see(w):
     q = "insert into public.vehicles(association_id,unit_id,person_id,model,is_ev) values (%s,%s,%s,%s,true)"; w.as_("kate", q, w.a, w.u["1"], w.p["tina"], "Tenant car"); w.as_("kate", q, w.a, w.u["1"], w.p["olga"], "Owner car"); w.fails("bea", q, w.a, w.u["1"], w.p["tina"], "x", match="row-level security")
+    e = "update public.vehicles set ended_on=%s, ended_year_only=true where model='Owner car'"; assert w.as_("kate", e, "2022-01-01") == 1; w.fails("kate", e, "2022-06-15", match="vehicles_year_only_check"); w.fails("kate", e, None, match="vehicles_year_only_check")
     n = lambda u, l="aal1": len(w.as_(u, "select * from public.vehicles", aal=l)); assert (n("olga"), n("omar"), n("tina"), n("bea", "aal2"), n("eve", "aal2")) == (2, 0, 0, 2, 0)
     w.root("alter table public.unit_people disable trigger user"); w.root("update public.unit_people set ends_on='2026-01-31' where unit_id=%s", w.u["1"]); w.root("insert into public.unit_people values (%s,%s,%s,'owner','2026-02-01',null)", w.a, w.u["1"], w.p["omar"]); assert (n("olga"), n("omar"), n("bea", "aal2")) == (0, 0, 2)
 def test_invoice_deliveries(w):
