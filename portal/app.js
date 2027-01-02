@@ -314,7 +314,7 @@ function loanOut() {
 }
 function loanBox() { const w = S.view === 'admin' && can('documents'), i = (k, l, more) => `<label>${l}<input id="l-${k}" data-loan="${k}" value="${esc(LN[k])}" ${more}></label>`;
   return `<section id="loan"><div class="bar"><h2 style="margin:0">Loan calculator</h2><div class="acts noprint">${w ? act('saveLoan', '', 'Save to schedules') : ''}${act('exportLoan', '', 'Download schedule')}</div></div><div class="f noprint">${i('name', 'What it is for', 'placeholder="Such as Solar panels" maxlength="60"')}${i('amount', 'Loan amount', 'inputmode="decimal" placeholder="30000"')}${i('rate', 'Yearly interest rate, %', 'inputmode="decimal" placeholder="8"')}${i('years', 'Years', 'inputmode="decimal" placeholder="10"')}${i('first', 'First payment (optional)', 'type="date"')}<label>Show<select id="l-show" data-loan="show"><option value="years">By year</option><option value="months"${LN.show === 'months' ? ' selected' : ''}>Every payment</option></select></label></div><div id="loan-out" aria-live="polite">${loanOut()}</div></section>`; }
-app.addEventListener('input', e => { const k = e.target.dataset.loan; if (k) { LN[k] = e.target.value; $('loan-out').innerHTML = loanOut(); } });
+app.addEventListener('input', e => { const k = e.target.dataset.loan; if (k) { LN[k] = e.target.value; $('loan-out').innerHTML = loanOut(); const m = $('msg'); if (m) m.textContent = ''; } });
 const loanReady = () => { const l = loan(); if (l.msg) throw plain(l.msg); return l; };
 app.addEventListener('change', e => { const k = e.target.dataset.rep; if (!k) return; R[k] = (k === 'name' || k in VS) ? e.target.value : Number(e.target.value); draw(); $('r-' + k).focus(); });
 // ---------- board dashboard ----------
