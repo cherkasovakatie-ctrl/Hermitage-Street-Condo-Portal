@@ -28,6 +28,14 @@
   // Formula-like text is quoted so a spreadsheet does not run it.
   const cell = v => { let t = String(v ?? ''); if (typeof v === 'string' && /^[=+\-@\t\r]/.test(t)) t = "'" + t; return '"' + t.replace(/"/g, '""') + '"'; };
   const toCsv = rows => '\ufeff' + rows.map(r => r.map(cell).join(',')).join('\r\n');
+  // Use over the last 12 months for one meter. Bills count back from the newest one, and days covered by two bills count once.
+  function yearUse(bills) {
+    const l = bills.filter(b => b.starts_on && b.ends_on && b.usage != null).sort((a, b) => a.starts_on.localeCompare(b.starts_on)); if (!l.length) return null;
+    const n = d => Math.round(Date.parse(d + 'T00:00Z') / 864e5), last = Math.max(...l.map(b => n(b.ends_on))), used = l.filter(b => n(b.starts_on) >= last - 372); if (!used.length) return null;
+    const days = new Set(), sum = k => used.reduce((t, b) => t + Number(b[k] || 0), 0); let twice = false, end = -Infinity;
+    for (const b of used) { if (n(b.starts_on) < end) twice = true; end = Math.max(end, n(b.ends_on)); for (let d = n(b.starts_on); d <= n(b.ends_on); d++) days.add(d); }
+    return { from: used[0].starts_on, to: used.reduce((t, b) => b.ends_on > t ? b.ends_on : t, ''), bills: used.length, days: days.size, usage: Math.round(sum('usage') * 100) / 100, cost: used.every(b => b.cost_cents != null) ? sum('cost_cents') : null, full: days.size >= 350, twice };
+  }
   const status = (i, today) => i.voided_at ? 'Void' : i.paid_cents >= i.amount_cents ? 'Paid' : i.due_on < today ? 'Past due' : i.paid_cents > 0 ? 'Partly paid' : 'Open';
   // Filters and sorts general ledger lines. A total order keeps the two sides of an entry together.
   function ledger(lines, g) {
@@ -278,5 +286,5 @@
     const t = [].concat(lines).join(' '), filing = /statement of information|\bSI-?100\b|\bSI-?CID\b/i.test(t) ? 'sos' : /california form\s*(100|199|109)|franchise tax board/i.test(t) ? 'state' : /\b1120(-?H)?\b/i.test(t) ? 'federal' : /1099-?(NEC|MISC)/i.test(t) ? '1099' : null; if (!filing) return {};
     const y = filing === 'sos' ? null : (/(?:calendar|taxable|tax) year\D{0,15}(20\d\d)/i.exec(t) || /\b(20\d\d)\b/.exec(t) || [])[1]; return { filing, for_year: y ? Number(y) : null };
   };
-  root.Logic = { amortize, nextDue, filingDue, taxFacts, readFacts, datesIn, usualLife, later, toCents, anyDate, hideNumbers, ledgerFromRows, bankFromRows, bankFromOfx, bankBook, xlsx, payee, suggest, overview, book, aging, reviewed, monthEnd, phoneMask, phoneValue, portion, cashEntries, visibleYears, monthly, period, fiscalYear, statements, register, FUNDS, ledger, usual, entryLines, cents, usd, iso, csv, unitsFromCsv, toCsv, status };
+  root.Logic = { yearUse, amortize, nextDue, filingDue, taxFacts, readFacts, datesIn, usualLife, later, toCents, anyDate, hideNumbers, ledgerFromRows, bankFromRows, bankFromOfx, bankBook, xlsx, payee, suggest, overview, book, aging, reviewed, monthEnd, phoneMask, phoneValue, portion, cashEntries, visibleYears, monthly, period, fiscalYear, statements, register, FUNDS, ledger, usual, entryLines, cents, usd, iso, csv, unitsFromCsv, toCsv, status };
 })(typeof window !== 'undefined' ? window : globalThis);

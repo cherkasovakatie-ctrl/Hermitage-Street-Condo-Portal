@@ -111,3 +111,9 @@ test('a loan is paid off to the cent', () => {
   const L = globalThis.Logic, a = L.amortize(3000000, 8, 120, '2027-01-31'), sum = k => a.rows.reduce((t, r) => t + r[k], 0); assert.equal(a.payment, 36398); assert.equal(a.rows.length, 120); assert.equal(a.rows.at(-1).left, 0); assert.equal(sum('principal'), 3000000); assert.equal(sum('payment'), 3000000 + a.interest); assert.equal(a.rows[0].interest, 20000); assert.deepEqual([a.rows[1].on, a.rows[2].on, a.ends], ['2027-02-28', '2027-03-31', '2036-12-31']);
   const z = L.amortize(100000, 0, 3, '2027-01-01'); assert.deepEqual([z.rows.map(r => r.payment), z.interest], [[33333, 33333, 33334], 0]); assert.equal(L.amortize(5000000, 8, 120, '2027-01-01').payment, 60664);
 });
+
+test('twelve months of bills add up, and a gap or a duplicate shows', () => {
+  const L = globalThis.Logic, b = (starts_on, ends_on, usage, cost_cents = 1000) => ({ starts_on, ends_on, usage, cost_cents }), year = [['2026-01-01', '2026-02-28'], ['2026-03-01', '2026-04-30'], ['2026-05-01', '2026-06-30'], ['2026-07-01', '2026-08-31'], ['2026-09-01', '2026-10-31'], ['2026-11-01', '2026-12-31']].map(([s, e]) => b(s, e, 100.5));
+  const y = L.yearUse([b('2025-11-01', '2025-12-31', 900), ...year]); assert.deepEqual([y.bills, y.usage, y.cost, y.days, y.full, y.twice, y.from, y.to], [6, 603, 6000, 365, true, false, '2026-01-01', '2026-12-31']);
+  const gap = L.yearUse(year.slice(2)); assert.deepEqual([gap.days, gap.full], [245, false]); assert.equal(L.yearUse([...year, year[0]]).twice, true); assert.equal(L.yearUse([...year, b('2026-12-31', '2027-01-30', 1, null)]).twice, false); assert.equal(L.yearUse([b('2026-01-01', '2026-01-31', 5, null)]).cost, null); assert.equal(L.yearUse([]), null);
+});

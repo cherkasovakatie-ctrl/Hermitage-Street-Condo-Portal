@@ -400,3 +400,24 @@ def test_a_claim_with_files_or_a_day_old_cannot_be_deleted(w):
     new = lambda: w.as_("kate", "insert into public.claims(association_id,title,lost_on) values (%s,'x','2026-01-05') returning id", w.a)[0][0]; c = new()
     w.fails("kate", "update public.claims set reported_on='2026-01-01' where id=%s", c, match="check"); w.as_("kate", "insert into public.documents(association_id,title,folder,storage_path,access,claim_id) values (%s,'P','insurance',%s,'board',%s)", w.a, f"{w.a}/claims/{c}/p.pdf", c); assert w.as_("kate", "delete from public.claims where id=%s", c) == 0
     d = new(); assert w.as_("kate", "delete from public.claims where id=%s", d) == 1; e = new(); w.root("update public.claims set created_at=now()-interval '2 days' where id=%s", e); assert w.as_("kate", "delete from public.claims where id=%s", e) == 0
+
+
+def test_utility_bills_stay_with_the_unit_and_staff_see_only_shared_ones(w):
+    u1, u2 = w.u["1"], w.u["2"]; add = "insert into public.unit_records(association_id,unit_id,kind,starts_on,ends_on,usage,share,by_staff) values (%s,%s,'electric','2026-01-01','2026-01-31',400,%s,%s) returning id"; see = lambda n, r: len(w.as_(n, "select 1 from public.unit_records where id=%s", r)); everyone = ("olga", "omar", "kate", "bea", "tina", "eve")
+    mine, shared = [w.as_("olga", add, w.a, u1, s, False)[0][0] for s in ("unit", "board")]; assert [see(n, mine) for n in everyone] == [1, 0, 0, 0, 0, 0] and [see(n, shared) for n in everyone] == [1, 0, 1, 1, 0, 0]
+    for n in ("omar", "tina", "eve", "kate", "bea"): w.fails(n, add, w.a, u1, "board", False, match="row-level")
+    for n in ("olga", "bea", "eve"): w.fails(n, add, w.a, u1, "board", True, match="row-level"); w.fails(n, add, w.a, None, "board", True, match="row-level")
+    w.fails("kate", add, w.a, u1, "board", True, aal="aal1", match="row-level"); w.fails("kate", add, w.a, u1, "unit", True, match="check"); w.fails("olga", add, w.a, None, "unit", False, match="row-level")
+    hoa, staff = w.as_("kate", add, w.a, None, "board", True)[0][0], w.as_("kate", add, w.a, u1, "board", True)[0][0]; assert [see(n, hoa) for n in everyone] == [0, 0, 1, 1, 0, 0] and [see(n, staff) for n in everyone] == [1, 0, 1, 1, 0, 0]
+    change = "update public.unit_records set note='x' where id=%s"; drop = "delete from public.unit_records where id=%s"
+    assert [w.as_(n, change, shared) for n in everyone] == [1, 0, 0, 0, 0, 0] and [w.as_(n, change, staff) for n in everyone] == [0, 0, 1, 0, 0, 0] and all(w.as_(n, drop, shared) == 0 for n in everyone[1:]); w.fails("olga", "update public.unit_records set unit_id=%s where id=%s", u2, shared, match="permission denied"); w.fails("olga", "update public.unit_records set by_staff=true where id=%s", shared, match="permission denied")
+    path = lambda r: f"{w.a}/unit-records/{r}/x/bill.pdf"; put = "insert into storage.objects(bucket_id,name) values ('documents',%s)"; row = "insert into public.documents(association_id,folder,title,access,unit_record_id,storage_path) values (%s,'unit_file','bill','board',%s,%s)"
+    for r in (mine, shared):
+        for n in everyone[1:]: w.fails(n, put, path(r), match="row-level"); w.fails(n, row, w.a, r, path(r), match="row-level")
+        w.as_("olga", put, path(r)); w.as_("olga", row, w.a, r, path(r))
+    files = lambda n, r: (len(w.as_(n, "select 1 from public.documents where unit_record_id=%s", r)), len(w.as_(n, "select 1 from storage.objects where name=%s", path(r))))
+    assert [files(n, mine)[0] + files(n, mine)[1] for n in everyone] == [2, 0, 0, 0, 0, 0] and [files(n, shared) for n in everyone] == [(1, 1), (0, 0), (1, 1), (1, 1), (0, 0), (0, 0)]
+    w.fails("kate", "insert into public.documents(association_id,folder,title,storage_path) values (%s,'other','x',%s)", w.a, path(mine), match="kept_apart"); w.fails("olga", row, w.a, mine, f"{w.a}/other/x.pdf", match="kept_apart"); assert w.as_("kate", "delete from public.documents where unit_record_id=%s", shared) == 0 and w.as_("kate", "delete from storage.objects where name=%s", path(shared)) == 0
+    # After a sale the new owner starts with an empty list, and the seller no longer has access.
+    w.root("update public.unit_records set created_at='2025-06-01' where id in (%s,%s)", mine, shared); w.root("update public.unit_people set ends_on='2026-01-01' where unit_id=%s and person_id=%s", u1, w.p["olga"]); w.root("insert into public.unit_people(association_id,unit_id,person_id,relation,starts_on) values (%s,%s,%s,'owner','2026-01-01')", w.a, u1, w.p["omar"])
+    assert [see(n, shared) for n in ("olga", "omar", "kate")] == [0, 0, 1] and files("omar", mine) == (0, 0); w.fails("omar", put, path(shared), match="row-level")
