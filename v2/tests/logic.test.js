@@ -102,3 +102,7 @@ test('yearly filing dates and what a tax form is', () => {
   const L = globalThis.Logic; assert.deepEqual([L.filingDue('federal', 2026), L.filingDue('1099', 2026), L.filingDue('state', 2022), L.filingDue('federal', 2026, 7), L.filingDue('sos', 2026)], ['2027-04-15', '2027-02-01', '2023-04-17', '2027-10-15', null]);
   assert.deepEqual(L.taxFacts(['Form 1120-H  U.S. Income Tax Return for Homeowners Associations', 'For calendar year 2025 or tax year beginning']), { filing: 'federal', for_year: 2025 }); assert.deepEqual(L.taxFacts(['TAXABLE YEAR 2024', 'California Exempt Organization', 'CALIFORNIA FORM 199']), { filing: 'state', for_year: 2024 }); assert.deepEqual(L.taxFacts(['Statement of Information', 'Filed 2026']), { filing: 'sos', for_year: null }); assert.deepEqual(L.taxFacts(['THE HOME DEPOT 2026']), {});
 });
+
+test('repeating work moves to its next date', () => {
+  const L = globalThis.Logic; assert.deepEqual([L.nextDue('2027-08-19', 12, true), L.nextDue('2027-08-19', 12), L.nextDue('2027-12-31', 2), L.nextDue('2027-11-30', 1)], ['2028-08-01', '2028-08-19', '2028-02-29', '2027-12-30']);
+});

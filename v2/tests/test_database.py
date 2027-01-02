@@ -301,6 +301,12 @@ def test_building_details_are_read_by_owners_and_changed_by_staff(w):
     w.fails("olga", "insert into public.building_facts(association_id,topic,label,value) values (%s,'materials','Walls','x')", w.a, match="row-level"); w.fails("kate", "insert into public.building_projects(association_id,title,year_only) values (%s,'x',true)", w.a)
     d = w.as_("kate", "insert into public.documents(association_id,folder,title,storage_path,project_id) values (%s,'contracts','Roof contract',%s,%s) returning id", w.a, f"{w.a}/roof.pdf", p)[0][0]; w.as_("kate", "delete from public.building_projects where id=%s", p); assert w.root("select project_id from public.documents where id=%s", d) == [(None,)]
 
+def test_maintenance_reminders_are_read_by_owners_and_changed_by_staff(w):
+    new = "insert into public.maintenance_reminders(association_id,title,due_on,month_only,every_months) values (%s,'Drains','2027-08-01',true,%s) returning id"; i = w.as_("kate", new, w.a, 12)[0][0]; t = "select title from public.maintenance_reminders"
+    assert len(w.as_("olga", t)) == 1 and w.as_("eve", t) == [] and w.as_("tina", t) == [] and w.as_("kate", t, aal="aal1") == []; w.fails(None, t, match="permission denied")
+    w.fails("olga", new, w.a, 12, match="row-level"); w.fails("kate", new, w.a, 0, match="check"); w.fails("kate", new, w.b, 12, match="row-level"); assert w.as_("olga", "update public.maintenance_reminders set closed_on='2027-01-01' where id=%s", i) == 0 and w.as_("olga", "delete from public.maintenance_reminders") == 0
+    assert w.as_("kate", "update public.maintenance_reminders set closed_on='2027-01-01', closed_reason='New pipes' where id=%s", i) == 1 and w.as_("kate", "delete from public.maintenance_reminders where id=%s", i) == 1
+
 def test_ledger_import_is_all_or_nothing_and_can_be_undone(w):
     line = lambda c, d, k: {"account": acct(w, c), "debit": d, "credit": k}; good = {"on": "2026-01-05", "what": "Water bill", "ref": "77", "lines": [line("6020", 500, 0), line("1000", 0, 500)]}; q = "select public.import_entries(%s,'gl.csv',%s)"
     for n in ("bea", "olga", "eve"): w.fails(n, q, w.a, json.dumps([good]), match="Not allowed")
